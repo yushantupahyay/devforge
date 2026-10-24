@@ -27,6 +27,7 @@ const routes = [
   { path: "/html-compiler",   priority: 0.75, changeFrequency: "monthly" },
   { path: "/bird-dash",       priority: 0.6,  changeFrequency: "monthly" },
   { path: "/stopwatch",       priority: 0.75, changeFrequency: "monthly" },
+  { path: "/video-to-audio",  priority: 0.85, changeFrequency: "monthly" },
 ] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {
