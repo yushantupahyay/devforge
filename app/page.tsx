@@ -26,6 +26,7 @@ const tools = [
   { emoji: "🐦",  title: "Bird Dash",        desc: "A quick Flappy-Bird-style break — flap past the pipes and beat your high score.", tags: ["Canvas","High Score","Just for Fun"], accent: "#c026d3", glow: "rgba(192,38,211,0.2)", badge: "badge-fuchsia", href: "/bird-dash", cat: "Fun" },
   { emoji: "⏲",  title: "Stopwatch",        desc: "Start, pause, lap and reset with keyboard shortcuts, split-time analysis, and state that survives a page refresh.", tags: ["Laps","Pause/Resume","Persistent"], accent: "#0891b2", glow: "rgba(8,145,178,0.2)", badge: "badge-cyan", href: "/stopwatch", cat: "Time" },
   { emoji: "🎵",  title: "Video to Audio",   desc: "Extract the music or soundtrack from any video as MP3 or WAV. Trim the clip, pick bitrate and channels — nothing is uploaded.", tags: ["MP3","WAV","Trim"], accent: "#c026d3", glow: "rgba(192,38,211,0.2)", badge: "badge-fuchsia", href: "/video-to-audio", cat: "File" },
+  { emoji: "XSD", title: "XML to XSD",       desc: "Upload an XML file and get an XSD schema inferred from it — data types, required attributes and repeating elements. Download as .xsd.", tags: ["XML","XSD","Schema"], accent: "#0891b2", glow: "rgba(8,145,178,0.2)", badge: "badge-cyan", href: "/xml-to-xsd", cat: "Data" },
 ];
 
 const features = [
@@ -36,7 +37,7 @@ const features = [
 ];
 
 const stats = [
-  { value: "24",   label: "Developer Tools" },
+  { value: "25",   label: "Developer Tools" },
   { value: "0ms",  label: "Server Latency"  },
   { value: "100%", label: "Free Forever"    },
   { value: "0",    label: "Sign-ups Needed" },
@@ -83,7 +84,7 @@ export default function Home() {
             <div className="animate-fade-up mb-6 flex justify-center lg:justify-start">
               <span className="badge badge-purple px-4 py-2" style={{ fontSize:"11px" }}>
                 <span style={{ width:6,height:6,borderRadius:"50%",background:"#7c3aed",boxShadow:"0 0 6px #7c3aed",display:"inline-block" }}/>
-                v1.0 &nbsp;·&nbsp; 24 Tools &nbsp;·&nbsp; 100% Free
+                v1.0 &nbsp;·&nbsp; 25 Tools &nbsp;·&nbsp; 100% Free
               </span>
             </div>
             <h1 className="animate-fade-up-1 font-black tracking-tighter leading-none mb-4" style={{ fontSize:"clamp(40px,6.5vw,82px)" }}>
@@ -95,7 +96,7 @@ export default function Home() {
                 { icon:"⚡", text:"Right Tool, Right Now" },
                 { icon:"🔒", text:"Zero Sign-up Ever"    },
                 { icon:"🌐", text:"Runs in Your Browser" },
-                { icon:"🛠", text:"24 Tools & Growing"   },
+                { icon:"🛠", text:"25 Tools & Growing"   },
               ].map(t => (
                 <span key={t.text} style={{ fontSize:12, fontWeight:700, padding:"6px 13px", borderRadius:999,
                   background:"rgba(124,58,237,0.07)", border:"1px solid rgba(124,58,237,0.15)", color:"rgba(15,10,30,0.6)", display:"flex", alignItems:"center", gap:5 }}>
