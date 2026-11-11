@@ -5,6 +5,7 @@ import Link from "next/link";
 import Navbar from "../components/Navbar";
 
 type ViewMode = "grid" | "format" | "minify" | "validate";
+type DataFormat = "json" | "xml";
 
 const SAMPLE_ARRAY = `[
   { "id": 1, "name": "Alice Johnson", "role": "Engineer",  "salary": 95000, "active": true,  "dept": "Engineering", "address": { "city": "New York", "zip": "10001" }, "skills": ["React","Node","SQL"] },
@@ -28,6 +29,56 @@ const SAMPLE_NESTED = `{
     { "type": "dark_mode",    "enabled": false }
   ]
 }`;
+
+const SAMPLE_XML_ARRAY = `<?xml version="1.0" encoding="UTF-8"?>
+<employees>
+  <employee id="1">
+    <name>Alice Johnson</name>
+    <role>Engineer</role>
+    <salary>95000</salary>
+    <active>true</active>
+    <dept>Engineering</dept>
+    <address><city>New York</city><zip>10001</zip></address>
+  </employee>
+  <employee id="2">
+    <name>Bob Smith</name>
+    <role>Designer</role>
+    <salary>78000</salary>
+    <active>true</active>
+    <dept>Design</dept>
+    <address><city>Austin</city><zip>78701</zip></address>
+  </employee>
+  <employee id="3">
+    <name>Carol White</name>
+    <role>Manager</role>
+    <salary>120000</salary>
+    <active>false</active>
+    <dept>Engineering</dept>
+    <address><city>Seattle</city><zip>98101</zip></address>
+  </employee>
+</employees>`;
+
+const SAMPLE_XML_NESTED = `<?xml version="1.0" encoding="UTF-8"?>
+<account id="101" status="active">
+  <!-- primary profile -->
+  <user_profile>
+    <first_name>Alex</first_name>
+    <last_name>Smith</last_name>
+    <contact>
+      <email>alex@example.com</email>
+      <phone>555-0199</phone>
+    </contact>
+  </user_profile>
+  <preferences>
+    <preference type="notification" enabled="true"/>
+    <preference type="dark_mode" enabled="false"/>
+  </preferences>
+</account>`;
+
+const SAMPLES: Record<DataFormat, { array: string; object: string }> = {
+  json: { array: SAMPLE_ARRAY,     object: SAMPLE_NESTED     },
+  xml:  { array: SAMPLE_XML_ARRAY, object: SAMPLE_XML_NESTED },
+};
 
 /* ── helpers ─────────────────────────────────────────── */
 function escHtml(s: string) {
@@ -381,8 +432,144 @@ function setAtPath(root: unknown, path: string, value: unknown): unknown {
   return clone;
 }
 
+/* ── XML support ─────────────────────────────────────────
+   XML is mapped onto the same value shape the JSON views use:
+   attributes → "@name" keys, mixed text → "#text", repeated tags → arrays,
+   and a root made only of repeated records → a root array (grid view). */
+interface XmlMeta { rootTag: string; itemTag?: string; decl?: string }
+const DEFAULT_XML_META: XmlMeta = { rootTag: "root", itemTag: "item", decl: '<?xml version="1.0" encoding="UTF-8"?>' };
+
+function highlightXml(xml: string) {
+  return escHtml(xml).replace(
+    /(&lt;!--[\s\S]*?--&gt;)|(&lt;\?[\s\S]*?\?&gt;)|(&lt;!\[CDATA\[[\s\S]*?\]\]&gt;)|(&lt;\/?)([\w:.-]+)((?:\s+[\w:.-]+="[^"]*")*)(\s*\/?&gt;)/g,
+    (m, comment, pi, cdata, open, name, attrs, close) => {
+      if (comment || pi) return `<span style="color:#64748b;font-style:italic">${m}</span>`;
+      if (cdata) return `<span style="color:#86efac">${m}</span>`;
+      const a = (attrs as string).replace(/([\w:.-]+)=("[^"]*")/g, `<span style="color:#fb923c">$1</span>=<span style="color:#86efac">$2</span>`);
+      return `<span style="color:#94a3b8">${open}</span><span style="color:#f472b6">${name}</span>${a}<span style="color:#94a3b8">${close}</span>`;
+    }
+  );
+}
+
+function escXml(s: string, attr = false) {
+  const r = s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  return attr ? r.replace(/"/g,"&quot;") : r;
+}
+
+/* JSON keys can hold characters XML names can't */
+function toXmlName(k: string) {
+  const n = k.replace(/[^\w.:-]/g, "_");
+  return /^[A-Za-z_]/.test(n) ? n : `_${n}`;
+}
+
+function coerceXmlText(t: string): unknown {
+  if (t === "true" || t === "false") return t === "true";
+  if (/^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(t)) return Number(t);
+  return t;
+}
+
+function elementToValue(el: Element): unknown {
+  const obj: Record<string, unknown> = {};
+  for (const a of Array.from(el.attributes)) obj[`@${a.name}`] = coerceXmlText(a.value);
+  const kids = Array.from(el.children);
+  for (const k of kids) {
+    const v = elementToValue(k);
+    const cur = obj[k.tagName];
+    // child values are never arrays themselves, so an existing array means a repeated tag
+    obj[k.tagName] = cur === undefined ? v : Array.isArray(cur) ? [...cur, v] : [cur, v];
+  }
+  const text = Array.from(el.childNodes)
+    .filter(n => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.CDATA_SECTION_NODE)
+    .map(n => n.textContent).join("").trim();
+  if (!kids.length && !el.attributes.length) return coerceXmlText(text);
+  if (text) obj["#text"] = coerceXmlText(text);
+  return obj;
+}
+
+function parseXml(src: string): { value: unknown; meta: XmlMeta; doc: Document } {
+  if (typeof DOMParser === "undefined") throw new Error("XML parsing needs a browser.");
+  const doc = new DOMParser().parseFromString(src, "text/xml");
+  const err = doc.getElementsByTagName("parsererror")[0];
+  if (err) {
+    // Chrome nests the message in a <div>; Firefox puts it straight in the element
+    const msg = (err.querySelector("div")?.textContent ?? err.textContent ?? "").replace(/\s+/g, " ").trim();
+    throw new Error(msg || "Malformed XML");
+  }
+  const root = doc.documentElement;
+  const decl = src.trim().match(/^<\?xml[^?]*\?>/)?.[0];
+  const kids = Array.from(root.children);
+  const itemTag = kids[0]?.tagName;
+  const hasText = Array.from(root.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
+  if (kids.length >= 2 && !root.attributes.length && !hasText && kids.every(k => k.tagName === itemTag))
+    return { value: kids.map(elementToValue), meta: { rootTag: root.tagName, itemTag, decl }, doc };
+  const value = elementToValue(root);
+  return { value: typeof value === "object" && value !== null ? value : { "#text": value }, meta: { rootTag: root.tagName, decl }, doc };
+}
+
+/* value → XML; used after edits and when converting JSON to XML */
+function valueToXml(tag: string, v: unknown, depth: number, pretty: boolean): string {
+  const ind = pretty ? "  ".repeat(depth) : "";
+  const nl  = pretty ? "\n" : "";
+  if (Array.isArray(v)) return v.map(x => valueToXml(tag, x, depth, pretty)).filter(Boolean).join(nl);
+  const name = toXmlName(tag);
+  if (v === null || v === undefined || v === "") return `${ind}<${name}/>`;
+  if (typeof v !== "object") return `${ind}<${name}>${escXml(String(v))}</${name}>`;
+  let attrs = "", text = "";
+  const children: string[] = [];
+  for (const [k, val] of Object.entries(v)) {
+    if (k.startsWith("@")) attrs += ` ${toXmlName(k.slice(1))}="${escXml(typeof val === "object" && val !== null ? JSON.stringify(val) : String(val ?? ""), true)}"`;
+    else if (k === "#text") text = escXml(String(val ?? ""));
+    else { const c = valueToXml(k, val, depth + 1, pretty); if (c) children.push(c); }
+  }
+  if (!children.length) return text ? `${ind}<${name}${attrs}>${text}</${name}>` : `${ind}<${name}${attrs}/>`;
+  const textLine = text ? `${pretty ? ind + "  " : ""}${text}${nl}` : "";
+  return `${ind}<${name}${attrs}>${nl}${textLine}${children.join(nl)}${nl}${ind}</${name}>`;
+}
+
+function serializeXml(value: unknown, meta: XmlMeta, pretty = true): string {
+  const nl   = pretty ? "\n" : "";
+  const decl = meta.decl ? meta.decl + nl : "";
+  if (!Array.isArray(value)) return decl + valueToXml(meta.rootTag, value, 0, pretty);
+  const root  = toXmlName(meta.rootTag);
+  const items = valueToXml(meta.itemTag ?? "item", value, 1, pretty);
+  return items ? `${decl}<${root}>${nl}${items}${nl}</${root}>` : `${decl}<${root}/>`;
+}
+
+/* DOM → XML; used for Format / Minify so comments, CDATA and PIs survive */
+function nodeToXml(node: Node, depth: number, pretty: boolean): string {
+  const ind = pretty ? "  ".repeat(depth) : "";
+  switch (node.nodeType) {
+    case Node.TEXT_NODE: { const t = node.textContent!.trim(); return t ? ind + escXml(t) : ""; }
+    case Node.CDATA_SECTION_NODE: return `${ind}<![CDATA[${node.textContent}]]>`;
+    case Node.COMMENT_NODE: return `${ind}<!--${node.textContent}-->`;
+    case Node.PROCESSING_INSTRUCTION_NODE: { const p = node as ProcessingInstruction; return `${ind}<?${p.target} ${p.data}?>`; }
+    case Node.ELEMENT_NODE: {
+      const el    = node as Element;
+      const attrs = Array.from(el.attributes).map(a => ` ${a.name}="${escXml(a.value, true)}"`).join("");
+      const kids  = Array.from(el.childNodes).filter(n => n.nodeType !== Node.TEXT_NODE || n.textContent!.trim());
+      if (!kids.length) return `${ind}<${el.tagName}${attrs}/>`;
+      if (kids.every(n => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.CDATA_SECTION_NODE))
+        return `${ind}<${el.tagName}${attrs}>${kids.map(n => nodeToXml(n, 0, false)).join("")}</${el.tagName}>`;
+      const nl = pretty ? "\n" : "";
+      return `${ind}<${el.tagName}${attrs}>${nl}${kids.map(n => nodeToXml(n, depth + 1, pretty)).filter(Boolean).join(nl)}${nl}${ind}</${el.tagName}>`;
+    }
+    default: return "";
+  }
+}
+
+function formatXmlDoc(doc: Document, decl: string | undefined, pretty: boolean): string {
+  const nl = pretty ? "\n" : "";
+  const parts = Array.from(doc.childNodes).map(n => nodeToXml(n, 0, pretty)).filter(Boolean);
+  return (decl ? decl + nl : "") + parts.join(nl);
+}
+
+function xmlDepth(el: Element): number {
+  return 1 + Array.from(el.children).reduce((m, c) => Math.max(m, xmlDepth(c)), 0);
+}
+
 /* ══════════════════════════════════════════════════════ */
 export default function JsonToolsPage() {
+  const [format, setFormat]     = useState<DataFormat>("json");
   const [input, setInput]       = useState(SAMPLE_ARRAY);
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [sortCol, setSortCol]   = useState<string | null>(null);
@@ -429,11 +616,36 @@ export default function JsonToolsPage() {
     return () => window.removeEventListener("mousedown", onClick);
   }, [colsMenuOpen]);
 
-  const { parsed, error } = useMemo(() => {
-    if (!input.trim()) return { parsed: null, error: "" };
-    try { return { parsed: JSON.parse(input), error: "" }; }
-    catch (e) { return { parsed: null, error: String(e).replace("SyntaxError: ","") }; }
-  }, [input]);
+  const { parsed, error, xml } = useMemo(() => {
+    if (!input.trim()) return { parsed: null, error: "", xml: null };
+    try {
+      if (format === "xml") {
+        const r = parseXml(input);
+        return { parsed: r.value, error: "", xml: r };
+      }
+      return { parsed: JSON.parse(input), error: "", xml: null };
+    }
+    catch (e) { return { parsed: null, error: String(e).replace(/^(Syntax)?Error: /,""), xml: null }; }
+  }, [input, format]);
+
+  const isXml = format === "xml";
+  const fmtLabel = isXml ? "XML" : "JSON";
+
+  /* write an edited value back into the textarea in the active format */
+  const serialize = useCallback((v: unknown) =>
+    isXml ? serializeXml(v, xml?.meta ?? DEFAULT_XML_META) : JSON.stringify(v, null, 2),
+  [isXml, xml]);
+
+  const resetView = () => { setSortCol(null); setFilter(""); };
+
+  /* switching format converts valid content; anything else is left untouched */
+  const switchFormat = (next: DataFormat) => {
+    if (next === format) return;
+    if (parsed !== null && !error)
+      setInput(next === "xml" ? serializeXml(parsed, DEFAULT_XML_META) : JSON.stringify(parsed, null, 2));
+    setFormat(next);
+    resetView();
+  };
 
   const isArr = Array.isArray(parsed);
 
@@ -486,8 +698,8 @@ export default function JsonToolsPage() {
     if (!rootIsGrid) return;
     const arr = parsed as Record<string,unknown>[];
     const newArr = arr.map(r => (r === row ? { ...r, [col]: value } : r));
-    setInput(JSON.stringify(newArr, null, 2));
-  }, [parsed, rootIsGrid]);
+    setInput(serialize(newArr));
+  }, [parsed, rootIsGrid, serialize]);
 
   /* export the current grid (visible cols, filtered/sorted rows) as an Excel-openable CSV */
   const exportToExcel = useCallback(() => {
@@ -501,39 +713,56 @@ export default function JsonToolsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "json-export.csv";
+    a.download = `${format}-export.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  }, [rows, visibleCols]);
+  }, [rows, visibleCols, format]);
 
-  /* auto-format valid JSON when pasted */
+  /* auto-format valid input when pasted */
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const text = e.clipboardData.getData("text");
     try {
-      const obj = JSON.parse(text);
+      let pretty: string;
+      if (format === "xml") {
+        const r = parseXml(text);
+        pretty = formatXmlDoc(r.doc, r.meta.decl, true);
+      } else {
+        pretty = JSON.stringify(JSON.parse(text), null, 2);
+      }
       e.preventDefault();
-      setInput(JSON.stringify(obj, null, 2));
+      setInput(pretty);
       setSortCol(null);
       setFilter("");
     } catch {
-      /* not valid JSON — let default paste proceed */
+      /* not valid — let default paste proceed */
     }
-  }, []);
+  }, [format]);
 
   const formatInput = useCallback(() => {
     if (!parsed) return;
-    setInput(JSON.stringify(parsed, null, 2));
-  }, [parsed]);
+    setInput(xml ? formatXmlDoc(xml.doc, xml.meta.decl, true) : JSON.stringify(parsed, null, 2));
+  }, [parsed, xml]);
 
   const codeOutput = useMemo(() => {
     if (!parsed) return "";
+    if (xml) {
+      if (viewMode === "format") return formatXmlDoc(xml.doc, xml.meta.decl, true);
+      if (viewMode === "minify") return formatXmlDoc(xml.doc, xml.meta.decl, false);
+      if (viewMode === "validate") {
+        const all   = Array.from(xml.doc.getElementsByTagName("*"));
+        const attrs = all.reduce((s, el) => s + el.attributes.length, 0);
+        const shape = xml.meta.itemTag ? `${(parsed as unknown[]).length} × <${xml.meta.itemTag}> records` : "Single document";
+        return `✓  Valid XML\n\nRoot    : <${xml.meta.rootTag}>\nShape   : ${shape}\nElements: ${all.length}\nAttrs   : ${attrs}\nDepth   : ${xmlDepth(xml.doc.documentElement)} level(s)\nChars   : ${input.length.toLocaleString()}\nMinified: ${formatXmlDoc(xml.doc, xml.meta.decl, false).length.toLocaleString()} chars`;
+      }
+      return "";
+    }
     if (viewMode === "format")   return JSON.stringify(parsed, null, 2);
     if (viewMode === "minify")   return JSON.stringify(parsed);
     if (viewMode === "validate") return `✓  Valid JSON\n\nType    : ${isArr ? `Array[${(parsed as unknown[]).length}]` : "Object"}\nKeys    : ${countKeys(parsed)} (all levels)\nDepth   : ${countDepth(parsed)} level(s)\nChars   : ${input.length.toLocaleString()}\nMinified: ${JSON.stringify(parsed).length.toLocaleString()} chars`;
     return "";
-  }, [parsed, viewMode, isArr, input]);
+  }, [parsed, xml, viewMode, isArr, input]);
 
   const copy = async (text: string) => {
     try { await navigator.clipboard.writeText(text); } catch { /**/ }
@@ -542,7 +771,7 @@ export default function JsonToolsPage() {
 
   const VIEWS: { key: ViewMode; label: string; color: string }[] = [
     { key:"grid",     label:"⊞ Grid View",  color:"#7c3aed" },
-    { key:"format",   label:"Format JSON",  color:"#0891b2" },
+    { key:"format",   label:`Format ${fmtLabel}`, color:"#0891b2" },
     { key:"minify",   label:"Minify",       color:"#d97706" },
     { key:"validate", label:"Validate",     color:"#059669" },
   ];
@@ -557,7 +786,7 @@ export default function JsonToolsPage() {
   const statusText = error
     ? `✕ ${error}`
     : parsed
-      ? `✓ Valid — ${isArr ? `Array[${(parsed as unknown[]).length}]` : "Object"}${rootIsGrid ? ` — ${cols.length} cols` : ""}`
+      ? `✓ Valid ${fmtLabel} — ${xml ? `<${xml.meta.rootTag}> · ` : ""}${isArr ? `Array[${(parsed as unknown[]).length}]` : "Object"}${rootIsGrid ? ` — ${cols.length} cols` : ""}`
       : "No input";
 
   return (
@@ -569,10 +798,10 @@ export default function JsonToolsPage() {
         <p className="section-label mb-2">Data Tool</p>
         <div className="section-line" style={{ margin:"0 0 12px" }} />
         <h1 className="font-black tracking-tight mb-2" style={{ fontSize:"clamp(26px,3.5vw,48px)", color:"#0f0a1e" }}>
-          JSON <span className="text-gradient-purple">Reader</span>
+          JSON / XML <span className="text-gradient-purple">Reader</span>
         </h1>
         <p style={{ color:"rgba(15,10,30,0.5)", fontSize:15, maxWidth:620 }}>
-          Paste any JSON — flat arrays, single objects, or deeply nested structures — and get an interactive grid or tree explorer instantly.
+          Choose JSON or XML, paste your data — flat lists, single objects, or deeply nested structures — and get an interactive grid or tree explorer instantly.
         </p>
       </section>
 
@@ -581,19 +810,27 @@ export default function JsonToolsPage() {
 
         {/* mode bar */}
         <div style={{ display:"flex", gap:8, marginBottom:16, flexWrap:"wrap", alignItems:"center" }}>
+          {/* data format switch */}
+          <div style={{ display:"flex", padding:3, borderRadius:12, background:"rgba(15,10,30,0.05)", border:"1px solid rgba(0,0,0,0.08)", marginRight:6 }}>
+            {(["json","xml"] as DataFormat[]).map(f => (
+              <button key={f} onClick={() => switchFormat(f)} title={f === format ? undefined : `Switch to ${f.toUpperCase()} (valid content is converted)`} style={{ padding:"6px 18px", borderRadius:9, fontSize:13, fontWeight:800, letterSpacing:"0.04em", cursor:"pointer", border:"none", transition:"all 0.15s", background:format===f?"#fff":"transparent", color:format===f?"#7c3aed":"rgba(15,10,30,0.45)", boxShadow:format===f?"0 2px 8px rgba(15,10,30,0.12)":"none" }}>
+                {f.toUpperCase()}
+              </button>
+            ))}
+          </div>
           {VIEWS.map(v => (
             <button key={v.key} onClick={() => setViewMode(v.key)} style={{ padding:"8px 20px", borderRadius:10, fontSize:13, fontWeight:700, cursor:"pointer", transition:"all 0.15s", background:viewMode===v.key?v.color:"rgba(0,0,0,0.04)", color:viewMode===v.key?"#fff":"rgba(15,10,30,0.55)", border:viewMode===v.key?`1px solid ${v.color}`:"1px solid rgba(0,0,0,0.09)", boxShadow:viewMode===v.key?`0 4px 14px ${v.color}33`:"none" }}>
               {v.label}
             </button>
           ))}
           <div style={{ marginLeft:"auto", display:"flex", gap:8 }}>
-            <button onClick={() => { setInput(SAMPLE_NESTED); setSortCol(null); setFilter(""); }} style={{ padding:"8px 14px", borderRadius:10, fontSize:12, fontWeight:600, cursor:"pointer", background:"rgba(8,145,178,0.07)", color:"#0891b2", border:"1px solid rgba(8,145,178,0.18)" }}>
+            <button onClick={() => { setInput(SAMPLES[format].object); resetView(); }} style={{ padding:"8px 14px", borderRadius:10, fontSize:12, fontWeight:600, cursor:"pointer", background:"rgba(8,145,178,0.07)", color:"#0891b2", border:"1px solid rgba(8,145,178,0.18)" }}>
               Sample Object
             </button>
-            <button onClick={() => { setInput(SAMPLE_ARRAY); setSortCol(null); setFilter(""); }} style={{ padding:"8px 14px", borderRadius:10, fontSize:12, fontWeight:600, cursor:"pointer", background:"rgba(124,58,237,0.07)", color:"#7c3aed", border:"1px solid rgba(124,58,237,0.18)" }}>
-              Sample Array
+            <button onClick={() => { setInput(SAMPLES[format].array); resetView(); }} style={{ padding:"8px 14px", borderRadius:10, fontSize:12, fontWeight:600, cursor:"pointer", background:"rgba(124,58,237,0.07)", color:"#7c3aed", border:"1px solid rgba(124,58,237,0.18)" }}>
+              {isXml ? "Sample Records" : "Sample Array"}
             </button>
-            <button onClick={() => { setInput(""); setSortCol(null); setFilter(""); }} style={{ padding:"8px 14px", borderRadius:10, fontSize:12, fontWeight:600, cursor:"pointer", background:"rgba(225,29,72,0.06)", color:"#e11d48", border:"1px solid rgba(225,29,72,0.15)" }}>
+            <button onClick={() => { setInput(""); resetView(); }} style={{ padding:"8px 14px", borderRadius:10, fontSize:12, fontWeight:600, cursor:"pointer", background:"rgba(225,29,72,0.06)", color:"#e11d48", border:"1px solid rgba(225,29,72,0.15)" }}>
               Clear
             </button>
           </div>
@@ -607,7 +844,7 @@ export default function JsonToolsPage() {
             {/* label + format button */}
             <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:6 }}>
               <label style={{ fontSize:11, fontWeight:700, color:"rgba(15,10,30,0.4)", letterSpacing:"0.07em", textTransform:"uppercase" }}>
-                Input JSON
+                Input {fmtLabel}
               </label>
               {parsed && (
                 <button
@@ -624,7 +861,9 @@ export default function JsonToolsPage() {
               value={input}
               onChange={e => { setInput(e.target.value); setSortCol(null); setFilter(""); }}
               onPaste={handlePaste}
-              placeholder={"Paste any JSON here — it will auto-format on paste.\n\nExamples:\n• Array of objects  → sortable grid, nested cells expand inline\n• Single object     → tree explorer with + / − buttons\n• Deeply nested     → expand each level inline"}
+              placeholder={isXml
+                ? "Paste any XML here — it will auto-format on paste.\n\nExamples:\n• Repeated records (<items><item>…)  → sortable grid\n• Single document                    → tree explorer with + / − buttons\n• Attributes show as @name keys"
+                : "Paste any JSON here — it will auto-format on paste.\n\nExamples:\n• Array of objects  → sortable grid, nested cells expand inline\n• Single object     → tree explorer with + / − buttons\n• Deeply nested     → expand each level inline"}
               style={{ borderRadius:14, fontSize:12.5, resize:"none", width:"100%", minHeight:200, overflow:"hidden", boxSizing:"border-box" }}
             />
 
@@ -738,20 +977,21 @@ export default function JsonToolsPage() {
                     </div>
                   </>
                 ) : parsed !== null ? (
-                  <TreeExplorer data={parsed} onEdit={(path, value) => setInput(JSON.stringify(setAtPath(parsed, path, value), null, 2))} />
+                  <TreeExplorer data={parsed} onEdit={(path, value) => setInput(serialize(setAtPath(parsed, path, value)))} />
                 ) : (
                   <div style={{ background:"#fafbff", border:"1px dashed rgba(124,58,237,0.18)", borderRadius:16, minHeight:460, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:12, color:"rgba(15,10,30,0.3)", fontSize:15, fontWeight:600 }}>
                     <span style={{ fontSize:48 }}>⊞</span>
-                    Paste JSON on the left to see the grid
+                    Paste {fmtLabel} on the left to see the grid
                     <span style={{ fontSize:12, fontWeight:400, maxWidth:300, textAlign:"center", lineHeight:1.6 }}>
-                      Arrays of objects → sortable grid<br/>Single objects → tree explorer with expandable nodes
+                      {isXml ? <>Repeated records → sortable grid<br/>Single document → tree explorer with expandable nodes</>
+                             : <>Arrays of objects → sortable grid<br/>Single objects → tree explorer with expandable nodes</>}
                     </span>
                   </div>
                 )}
               </>
             ) : viewMode === "validate" ? (
               <div style={{ background:error?"rgba(225,29,72,0.04)":"#f0fdf4", border:`1px solid ${error?"rgba(225,29,72,0.2)":"rgba(5,150,105,0.22)"}`, borderRadius:16, padding:"28px 32px", fontFamily:"monospace", fontSize:13, lineHeight:2.1, color:error?"#b91c1c":"#065f46", minHeight:200, whiteSpace:"pre" }}>
-                {error ? `✕ Invalid JSON\n\n${error}` : parsed ? codeOutput : "Paste JSON to validate"}
+                {error ? `✕ Invalid ${fmtLabel}\n\n${error}` : parsed ? codeOutput : `Paste ${fmtLabel} to validate`}
               </div>
             ) : (
               <div>
@@ -763,7 +1003,7 @@ export default function JsonToolsPage() {
                   )}
                 </div>
                 <div style={{ background:"#0f172a", borderRadius:16, padding:"22px 26px", minHeight:460, overflowX:"auto", lineHeight:1.9, fontSize:13, fontFamily:"monospace", whiteSpace:"pre", color:"#e2e8f0" }}
-                  dangerouslySetInnerHTML={{ __html: codeOutput ? highlight(codeOutput) : '<span style="color:rgba(226,232,240,0.3)">// Paste JSON on the left</span>' }}
+                  dangerouslySetInnerHTML={{ __html: codeOutput ? (isXml ? highlightXml(codeOutput) : highlight(codeOutput)) : `<span style="color:rgba(226,232,240,0.3)">// Paste ${fmtLabel} on the left</span>` }}
                 />
                 {codeOutput && <div style={{ marginTop:8, textAlign:"right", fontSize:11, color:"rgba(15,10,30,0.35)" }}>{codeOutput.length.toLocaleString()} chars</div>}
               </div>
@@ -777,7 +1017,7 @@ export default function JsonToolsPage() {
       </div>
 
       <footer className="mt-auto py-8 text-center" style={{ borderTop:"1px solid rgba(124,58,237,0.1)", fontSize:13, color:"rgba(15,10,30,0.35)" }}>
-        <p>© 2026 iNeedTools · JSON Reader</p>
+        <p>© 2026 iNeedTools · JSON / XML Reader</p>
       </footer>
     </div>
   );
