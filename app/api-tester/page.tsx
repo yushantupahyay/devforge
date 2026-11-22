@@ -7,13 +7,12 @@ import Navbar from "../components/Navbar";
 type Method   = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 type BodyType = "none" | "json" | "text" | "xml" | "urlencoded" | "form";
 type AuthType = "none" | "bearer" | "basic" | "apikey";
-type Mode     = "proxy" | "direct";
 type ReqTab   = "params" | "headers" | "body" | "auth" | "history";
 
 interface KV { id: number; key: string; value: string; on: boolean }
 interface Auth { type: AuthType; token: string; user: string; pass: string; keyName: string; keyValue: string; keyIn: "header" | "query" }
 interface BuiltRequest { method: Method; url: string; headers: [string, string][]; body?: string; form?: [string, string][] }
-interface Resp { status: number; statusText: string; headers: [string, string][]; bytes: Uint8Array; size: number; time: number; via: Mode }
+interface Resp { status: number; statusText: string; headers: [string, string][]; bytes: Uint8Array; size: number; time: number }
 interface HistoryItem {
   id: number; at: number; status?: number;
   method: Method; url: string; params: KV[]; headers: KV[];
@@ -81,13 +80,6 @@ function withScheme(u: string) {
 
 function base64Utf8(s: string) {
   return btoa(String.fromCharCode(...new TextEncoder().encode(s)));
-}
-
-function fromBase64(b64: string) {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
 }
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -168,7 +160,6 @@ export default function ApiTester() {
   const [bodyText,  setBodyText]  = useState("");
   const [formRows,  setFormRows]  = useState<KV[]>([]);
   const [auth,      setAuth]      = useState<Auth>(EMPTY_AUTH);
-  const [mode,      setMode]      = useState<Mode>("proxy");
   const [tab,       setTab]       = useState<ReqTab>("params");
   const [resp,      setResp]      = useState<Resp | null>(null);
   const [error,     setError]     = useState("");
@@ -236,30 +227,23 @@ export default function ApiTester() {
     let status: number | undefined;
 
     try {
-      let result: Resp;
-      if (mode === "proxy") {
-        const r = await fetch("/api/proxy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req), signal: ctrl.signal });
-        const data = await r.json();
-        if (data.error) throw new Error(data.error);
-        result = { status: data.status, statusText: data.statusText, headers: data.headers, bytes: fromBase64(data.body), size: data.size, time: data.time, via: "proxy" };
-      } else {
-        let body: BodyInit | undefined = req.body;
-        if (req.form) { const fd = new FormData(); req.form.forEach(([k, v]) => fd.append(k, v)); body = fd; }
-        const t0 = performance.now();
-        const r = await fetch(req.url, { method: req.method, headers: req.headers, body, signal: ctrl.signal });
-        const bytes = new Uint8Array(await r.arrayBuffer());
-        const hs: [string, string][] = [];
-        r.headers.forEach((v, k) => hs.push([k, v]));
-        result = { status: r.status, statusText: r.statusText, headers: hs, bytes, size: bytes.byteLength, time: Math.round(performance.now() - t0), via: "direct" };
-      }
+      /* sent straight from the browser — nothing goes through the iNeedTools server */
+      let body: BodyInit | undefined = req.body;
+      if (req.form) { const fd = new FormData(); req.form.forEach(([k, v]) => fd.append(k, v)); body = fd; }
+      const t0 = performance.now();
+      const r = await fetch(req.url, { method: req.method, headers: req.headers, body, signal: ctrl.signal });
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      const hs: [string, string][] = [];
+      r.headers.forEach((v, k) => hs.push([k, v]));
+      const result: Resp = { status: r.status, statusText: r.statusText, headers: hs, bytes, size: bytes.byteLength, time: Math.round(performance.now() - t0) };
       status = result.status;
       setResp(result);
       setRespTab("body");
     } catch (e) {
       const err = e as Error;
       if (err.name === "AbortError") setError("Request cancelled.");
-      else if (mode === "direct" && err instanceof TypeError)
-        setError("The browser blocked this request — usually CORS (the API doesn't allow calls from this site), a network error, or an invalid certificate. Switch to Proxy mode for public APIs; for your own local API, enable CORS on it.");
+      else if (err instanceof TypeError)
+        setError("The browser blocked this request — usually CORS (the API doesn't allow calls from this website), a network error, or an invalid certificate. If it's your own API, enable CORS on it for this site.");
       else setError(err.message || "Request failed.");
     } finally {
       setLoading(false);
@@ -374,13 +358,6 @@ export default function ApiTester() {
               style={{ flex: 1, minWidth: 0, border: "none", outline: "none", padding: "12px 14px", fontSize: 14, fontFamily: "monospace", color: "#0f0a1e" }}
             />
           </div>
-          <div style={{ display: "flex", padding: 3, borderRadius: 12, background: "rgba(15,10,30,.05)", border: "1px solid rgba(0,0,0,.08)" }}>
-            {([["proxy", "Proxy", "Sent from our server — works with any public API (no CORS issues)"], ["direct", "Direct", "Sent from your browser — reaches localhost & intranet APIs, but the API must allow CORS"]] as const).map(([m, l, tip]) => (
-              <button key={m} onClick={() => setMode(m)} title={tip} style={{ padding: "6px 14px", borderRadius: 9, fontSize: 12.5, fontWeight: 800, cursor: "pointer", border: "none", background: mode === m ? "#fff" : "transparent", color: mode === m ? "#7c3aed" : "rgba(15,10,30,.45)", boxShadow: mode === m ? "0 2px 8px rgba(15,10,30,.12)" : "none" }}>
-                {l}
-              </button>
-            ))}
-          </div>
           {loading ? (
             <button onClick={() => abortRef.current?.abort()} style={{ padding: "0 26px", borderRadius: 12, fontWeight: 800, fontSize: 14, cursor: "pointer", background: "rgba(225,29,72,.08)", color: "#e11d48", border: "1px solid rgba(225,29,72,.25)" }}>
               Cancel
@@ -392,9 +369,7 @@ export default function ApiTester() {
           )}
         </div>
         <div style={{ fontSize: 11.5, color: "rgba(15,10,30,.42)", marginBottom: 18 }}>
-          {mode === "proxy"
-            ? "Proxy mode: the request goes through the iNeedTools server, so public APIs work without CORS errors. Local/private addresses are blocked — use Direct for those."
-            : "Direct mode: your browser sends the request itself. Great for localhost APIs; the API must allow CORS, and browsers forbid some headers (Cookie, Host, User-Agent…)."}
+          Requests are sent directly from your browser — nothing passes through our servers. Works with localhost &amp; intranet APIs; the API must allow CORS, and browsers forbid some headers (Cookie, Host, User-Agent…).
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(420px,1fr))", gap: 22, alignItems: "start" }}>
@@ -561,10 +536,6 @@ export default function ApiTester() {
                   </span>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "rgba(15,10,30,.5)" }}>⏱ {resp.time} ms</span>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "rgba(15,10,30,.5)" }}>⬇ {fmtBytes(resp.size)}</span>
-                  <span style={{ fontSize: 11, color: "rgba(15,10,30,.35)" }}>via {resp.via}</span>
-                  {resp.status >= 300 && resp.status < 400 && resp.via === "proxy" && (
-                    <span style={{ fontSize: 11.5, color: "#2563eb" }}>Redirects aren&apos;t followed — see the Location header</span>
-                  )}
                 </div>
 
                 <div style={{ display: "flex", gap: 4, borderBottom: "1px solid rgba(15,10,30,.08)", marginBottom: 12, alignItems: "center", flexWrap: "wrap" }}>
@@ -585,7 +556,7 @@ export default function ApiTester() {
 
                 {respTab === "headers" ? (
                   <div style={{ borderRadius: 12, border: "1px solid rgba(15,10,30,.1)", overflow: "hidden" }}>
-                    {resp.headers.length === 0 && <div style={{ padding: 14, fontSize: 13, color: "rgba(15,10,30,.4)" }}>No headers {resp.via === "direct" && "visible — browsers only expose CORS-safelisted headers in Direct mode"}</div>}
+                    {resp.headers.length === 0 && <div style={{ padding: 14, fontSize: 13, color: "rgba(15,10,30,.4)" }}>No headers visible — browsers only expose CORS-safelisted headers unless the API allows more</div>}
                     {resp.headers.map(([k, v], i) => (
                       <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(140px,0.8fr) 2fr", borderTop: i ? "1px solid rgba(15,10,30,.07)" : "none", fontSize: 12, fontFamily: "monospace" }}>
                         <div style={{ padding: "7px 12px", fontWeight: 700, color: "#7c3aed", background: "rgba(124,58,237,.03)", wordBreak: "break-all" }}>{k}</div>

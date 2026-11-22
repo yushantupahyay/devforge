@@ -32,7 +32,7 @@ const tools = [
 
 const features = [
   { icon: "⚡", title: "Zero Latency",  desc: "All processing runs locally in your browser. No server round-trips, instant results every time.", color: "#7c3aed", fglow: "rgba(124,58,237,0.12)" },
-  { icon: "🔒", title: "100% Private", desc: "Your files and code stay on your device. The only exception: API Tester requests you choose to send via its proxy. Zero analytics, zero cloud storage.", color: "#0891b2", fglow: "rgba(8,145,178,0.12)"  },
+  { icon: "🔒", title: "100% Private", desc: "Your files and code stay on your device. Zero analytics, zero cloud storage.", color: "#0891b2", fglow: "rgba(8,145,178,0.12)"  },
   { icon: "🛠", title: "Zero Setup",   desc: "No accounts, no installs, no API keys. Open the URL and start working immediately.",               color: "#db2777", fglow: "rgba(219,39,119,0.12)" },
   { icon: "📱", title: "Any Device",   desc: "Fully responsive — desktop, tablet, or mobile. The same power on every screen.",                   color: "#059669", fglow: "rgba(5,150,105,0.12)"  },
 ];
