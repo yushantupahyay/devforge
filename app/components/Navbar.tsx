@@ -9,7 +9,7 @@ export default function Navbar() {
 
   return (
     <header className="navbar-bar">
-      <div className="max-w-7xl mx-auto px-6 h-14 flex items-center justify-between gap-6">
+      <div className={`${isHome ? "max-w-7xl mx-auto px-6 h-14" : "w-full px-6 h-12"} flex items-center justify-between gap-6`}>
         <Link href="/" className="flex items-center gap-2.5 shrink-0">
           <span className="nav-logo-icon">&lt;/&gt;</span>
           <span className="text-gradient-purple font-bold text-sm tracking-tight">

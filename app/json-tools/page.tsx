@@ -134,7 +134,7 @@ function ArrOfObjTable({ arr, noMargin, onEdit }: { arr: Record<string,unknown>[
   const cols = Array.from(new Set(arr.flatMap(r => Object.keys(r))));
   const th: React.CSSProperties = { padding:"7px 14px", textAlign:"left", fontWeight:700, fontSize:10, letterSpacing:"0.07em", textTransform:"uppercase", color:"rgba(15,10,30,0.45)", borderBottom:"1px solid rgba(124,58,237,0.12)", whiteSpace:"nowrap" };
   return (
-    <div style={{ margin: noMargin ? "0" : "6px 0 6px 28px", borderRadius:10, overflow:"hidden", border:"1px solid rgba(124,58,237,0.18)" }}>
+    <div style={{ margin: noMargin ? "0" : "6px 0 6px 28px", borderRadius:10, overflowX:"auto", border:"1px solid rgba(124,58,237,0.18)" }}>
       <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
         <thead>
           <tr style={{ background:"rgba(124,58,237,0.07)" }}>
@@ -168,9 +168,53 @@ function ArrOfObjTable({ arr, noMargin, onEdit }: { arr: Record<string,unknown>[
   );
 }
 
-/* ── ExpandableCell: cell that can expand nested data — edits bubble up via onChange ── */
-function ExpandableCell({ value, onChange }: { value: unknown; onChange?: (v: unknown) => void }) {
-  const [expanded, setExpanded] = useState(false);
+/* can this value be opened with a + chip? (non-empty object/array that isn't a plain list of primitives) */
+function isExpandable(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  if (Array.isArray(value)) return value.length > 0 && !value.every(v => typeof v !== "object" || v === null);
+  return Object.keys(value).length > 0;
+}
+
+/* ── NestedContent: what an opened chip shows ──────── */
+function NestedContent({ value, onChange }: { value: unknown; onChange?: (v: unknown) => void }) {
+  const valIsArr = Array.isArray(value);
+  if (isArrOfObj(value)) return (
+    <ArrOfObjTable
+      arr={value as Record<string,unknown>[]}
+      noMargin
+      onEdit={onChange ? (rowIdx, col, v) => {
+        onChange((value as Record<string,unknown>[]).map((r, i) => i === rowIdx ? { ...r, [col]: v } : r));
+      } : undefined}
+    />
+  );
+  if (valIsArr) return (
+    <div style={{ fontFamily:"monospace", fontSize:12, background:"rgba(0,0,0,0.03)", borderRadius:8, padding:"8px 12px", border:"1px solid rgba(0,0,0,0.06)" }}>
+      {(value as unknown[]).map((item, idx) => (
+        <div key={idx} style={{ padding:"3px 0", borderBottom: idx < (value as unknown[]).length - 1 ? "1px solid rgba(0,0,0,0.04)" : "none" }}>
+          <span style={{ color:"rgba(15,10,30,0.3)", marginRight:6 }}>{idx + 1}.</span>
+          <span style={{ color: typeof item === "object" ? "#7c3aed" : "#0f0a1e" }}>
+            {typeof item === "object" ? JSON.stringify(item) : String(item ?? "null")}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <TreeExplorer
+      compact
+      data={value}
+      onEdit={onChange ? (path, v) => onChange(setAtPath(value, path, v)) : undefined}
+    />
+  );
+}
+
+/* ── ExpandableCell: cell that can expand nested data — edits bubble up via onChange.
+   With `onToggle` the open state is controlled by the parent, which renders the content itself
+   (the main grid shows it in a full-width row so the other columns never get pushed away). ── */
+function ExpandableCell({ value, onChange, open, onToggle }: { value: unknown; onChange?: (v: unknown) => void; open?: boolean; onToggle?: () => void }) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const controlled = onToggle !== undefined;
+  const expanded = controlled ? !!open : localOpen;
 
   /* primitives — plain render */
   if (typeof value !== "object" || value === null) return <Cell value={value} />;
@@ -184,7 +228,7 @@ function ExpandableCell({ value, onChange }: { value: unknown; onChange?: (v: un
     return <span style={{ color:"#94a3b8", fontSize:12 }}>{"{}"}</span>;
 
   /* plain array of primitives — editable inline as a comma-separated list, no expand needed */
-  if (valIsArr && (value as unknown[]).every(v => typeof v !== "object" || v === null))
+  if (!isExpandable(value))
     return <EditablePrimitiveArrayCell value={value as unknown[]} onChange={onChange} />;
 
   const size = valIsArr ? (value as unknown[]).length : Object.keys(value as object).length;
@@ -196,48 +240,23 @@ function ExpandableCell({ value, onChange }: { value: unknown; onChange?: (v: un
     <div>
       {/* clickable chip — the + / − is part of the chip */}
       <button
-        onClick={() => setExpanded(e => !e)}
+        onClick={() => controlled ? onToggle!() : setLocalOpen(e => !e)}
         style={{
           display:"inline-flex", alignItems:"center", gap:5,
           fontSize:11, fontWeight:700, cursor:"pointer",
           background: expanded ? "rgba(124,58,237,0.18)" : "rgba(124,58,237,0.08)",
           color:"#7c3aed", border:"1px solid rgba(124,58,237,0.28)",
-          borderRadius:6, padding:"3px 9px", lineHeight:1.4,
+          borderRadius:6, padding:"3px 9px", lineHeight:1.4, whiteSpace:"nowrap",
         }}
       >
         <span style={{ fontWeight:900, fontSize:13, lineHeight:1 }}>{expanded ? "−" : "+"}</span>
         {label}
       </button>
 
-      {/* expanded content — inline below the chip */}
-      {expanded && (
+      {/* uncontrolled: expanded content inline below the chip */}
+      {!controlled && expanded && (
         <div style={{ marginTop:8 }}>
-          {isArrOfObj(value) ? (
-            <ArrOfObjTable
-              arr={value as Record<string,unknown>[]}
-              noMargin
-              onEdit={onChange ? (rowIdx, col, v) => {
-                const newArr = (value as Record<string,unknown>[]).map((r, i) => i === rowIdx ? { ...r, [col]: v } : r);
-                onChange(newArr);
-              } : undefined}
-            />
-          ) : valIsArr ? (
-            <div style={{ fontFamily:"monospace", fontSize:12, background:"rgba(0,0,0,0.03)", borderRadius:8, padding:"8px 12px", border:"1px solid rgba(0,0,0,0.06)" }}>
-              {(value as unknown[]).map((item, idx) => (
-                <div key={idx} style={{ padding:"3px 0", borderBottom: idx < (value as unknown[]).length - 1 ? "1px solid rgba(0,0,0,0.04)" : "none" }}>
-                  <span style={{ color:"rgba(15,10,30,0.3)", marginRight:6 }}>{idx + 1}.</span>
-                  <span style={{ color: typeof item === "object" ? "#7c3aed" : "#0f0a1e" }}>
-                    {typeof item === "object" ? JSON.stringify(item) : String(item ?? "null")}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <TreeExplorer
-              data={value}
-              onEdit={onChange ? (path, v) => onChange(setAtPath(value, path, v)) : undefined}
-            />
-          )}
+          <NestedContent value={value} onChange={onChange} />
         </div>
       )}
     </div>
@@ -290,7 +309,7 @@ function EditablePrimitiveArrayCell({ value, onChange }: { value: unknown[]; onC
 }
 
 /* ── EditableCell: primitive cell that turns into an input on double-click ── */
-function EditableCell({ value, onCommit }: { value: unknown; onCommit: (v: unknown) => void }) {
+function EditableCell({ value, onCommit, open, onToggle }: { value: unknown; onCommit: (v: unknown) => void; open?: boolean; onToggle?: () => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft]     = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -299,7 +318,7 @@ function EditableCell({ value, onCommit }: { value: unknown; onCommit: (v: unkno
     if (editing) { inputRef.current?.focus(); inputRef.current?.select(); }
   }, [editing]);
 
-  if (typeof value === "object" && value !== null) return <ExpandableCell value={value} onChange={onCommit} />;
+  if (typeof value === "object" && value !== null) return <ExpandableCell value={value} onChange={onCommit} open={open} onToggle={onToggle} />;
 
   const startEdit = () => { setDraft(value === null || value === undefined ? "" : String(value)); setEditing(true); };
   const commit = () => { setEditing(false); onCommit(coerceValue(draft, value)); };
@@ -327,33 +346,141 @@ function EditableCell({ value, onCommit }: { value: unknown; onCommit: (v: unkno
   );
 }
 
+/* ── CSV download (Excel-openable, UTF-8 BOM) ───────── */
+function downloadCsv(header: string[], body: unknown[][], filename: string) {
+  const escapeCsv = (v: unknown) => {
+    const s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = "﻿" + [header, ...body].map(line => line.map(escapeCsv).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/* ── tree helpers ───────────────────────────────────── */
+type TreeCol = "value" | "type" | "path";
+const TREE_COLS: { key: TreeCol; label: string }[] = [
+  { key:"value", label:"Value" }, { key:"type", label:"Type" }, { key:"path", label:"Path" },
+];
+type TreeSort = { col: "key" | TreeCol; dir: "asc" | "desc" } | null;
+
+const isObjVal = (v: unknown): v is object => typeof v === "object" && v !== null;
+const typeOfVal = (v: unknown) => v === null || v === undefined ? "null" : Array.isArray(v) ? "array" : typeof v;
+
+function treeEntries(data: unknown): [string, unknown][] {
+  if (!isObjVal(data)) return [];
+  return Array.isArray(data)
+    ? data.map((v, i) => [String(i + 1), v] as [string, unknown])
+    : Object.entries(data as Record<string, unknown>);
+}
+
+function sortEntries(entries: [string, unknown][], path: string, sort: TreeSort): [string, unknown][] {
+  if (!sort) return entries;
+  const val = ([k, v]: [string, unknown]): unknown =>
+    sort.col === "key" ? k
+    : sort.col === "type" ? typeOfVal(v)
+    : sort.col === "path" ? (path ? `${path}.${k}` : k)
+    : isObjVal(v) ? "" : v;
+  return [...entries].sort((a, b) => {
+    const av = val(a) ?? "", bv = val(b) ?? "";
+    const an = Number(av), bn = Number(bv);
+    const cmp = av !== "" && bv !== "" && !isNaN(an) && !isNaN(bn) ? an - bn : String(av).localeCompare(String(bv));
+    return sort.dir === "asc" ? cmp : -cmp;
+  });
+}
+
+/* every distinct key name in the document (array indexes excluded), in first-seen order */
+function collectKeys(data: unknown, limit = 300): string[] {
+  const seen = new Set<string>();
+  const walk = (node: unknown) => {
+    if (!isObjVal(node) || seen.size >= limit) return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    for (const [k, v] of Object.entries(node)) { seen.add(k); walk(v); }
+  };
+  walk(data);
+  return Array.from(seen);
+}
+
+/* search: which paths to show (matches, their ancestors, and everything under a matching key)
+   and which to force open (ancestors of a real match) */
+function searchTree(data: unknown, q: string, hiddenKeys: Set<string>): { show: Set<string>; open: Set<string> } {
+  const show = new Set<string>(), open = new Set<string>();
+  const walk = (node: unknown, path: string, inherited: boolean): boolean => {
+    let real = false;
+    for (const [k, v] of treeEntries(node)) {
+      if (!Array.isArray(node) && hiddenKeys.has(k)) continue;
+      const fp = path ? `${path}.${k}` : k;
+      const own = k.toLowerCase().includes(q) || (!isObjVal(v) && String(v ?? "null").toLowerCase().includes(q));
+      const below = isObjVal(v) ? walk(v, fp, inherited || own) : false;
+      if (inherited || own || below) show.add(fp);
+      if (below) open.add(fp);
+      if (own || below) real = true;
+    }
+    return real;
+  };
+  walk(data, "", false);
+  return { show, open };
+}
+
+/* every leaf (and empty object/array) as a row — used for Excel export */
+function flattenTree(data: unknown, show: Set<string> | null, sort: TreeSort, hiddenKeys: Set<string>) {
+  const out: { path: string; key: string; value: unknown; type: string }[] = [];
+  const walk = (node: unknown, path: string) => {
+    for (const [k, v] of sortEntries(treeEntries(node), path, sort)) {
+      if (!Array.isArray(node) && hiddenKeys.has(k)) continue;
+      const fp = path ? `${path}.${k}` : k;
+      if (show && !show.has(fp)) continue;
+      if (isObjVal(v) && treeEntries(v).length) walk(v, fp);
+      else out.push({ path: fp, key: k, value: v, type: typeOfVal(v) });
+    }
+  };
+  walk(data, "");
+  return out;
+}
+
 /* ── TreeBody: recursive rows ───────────────────────── */
+interface TreeCtx { show: Set<string> | null; open: Set<string> | null; cols: Set<TreeCol>; sort: TreeSort; hiddenKeys: Set<string> }
+const COMPACT_CTX: TreeCtx = { show: null, open: null, cols: new Set<TreeCol>(["value"]), sort: null, hiddenKeys: new Set() };
+
 interface TBProps {
   data: unknown; path: string; depth: number;
   expanded: Set<string>; toggle: (p: string) => void;
   onEdit?: (path: string, value: unknown) => void;
+  compact?: boolean;
+  ctx: TreeCtx;
 }
-function TreeBody({ data, path, depth, expanded, toggle, onEdit }: TBProps) {
-  if (typeof data !== "object" || data === null) return null;
-  const isArr = Array.isArray(data);
-  const entries: [string, unknown][] = isArr
-    ? (data as unknown[]).map((v, i) => [String(i+1), v])
-    : Object.entries(data as Record<string,unknown>);
+function TreeBody({ data, path, depth, expanded, toggle, onEdit, compact, ctx }: TBProps) {
+  if (!isObjVal(data)) return null;
+  const entries = sortEntries(treeEntries(data), path, ctx.sort);
+  const span = 1 + ctx.cols.size;
 
   return (
     <>
       {entries.map(([key, val], idx) => {
         const fp = path ? `${path}.${key}` : key;
-        const isObj = typeof val === "object" && val !== null;
-        const isExp = expanded.has(fp);
+        if (!Array.isArray(data) && ctx.hiddenKeys.has(key)) return null;
+        if (ctx.show && !ctx.show.has(fp)) return null;
+        const isObj = isObjVal(val);
+        /* a node opened by the search can still be collapsed by clicking it */
+        const isExp = ctx.open?.has(fp) ? !expanded.has(fp) : expanded.has(fp);
         const isArrVal = Array.isArray(val);
         const isAOO = isArrVal && isArrOfObj(val);
         const size = isObj ? (isArrVal ? (val as unknown[]).length : Object.keys(val as object).length) : 0;
         const bg = idx%2===0 ? "#ffffff" : "rgba(124,58,237,0.016)";
+        const cellPad = compact ? "5px 10px" : "9px 14px";
+        const vAlign = compact ? "top" : "middle";
         return (
           <Fragment key={fp}>
             <tr style={{ borderBottom:"1px solid rgba(0,0,0,0.04)", background:bg }}>
-              <td style={{ padding:"9px 14px 9px " + (14 + depth*22) + "px", verticalAlign:"middle", minWidth:160 }}>
+              <td style={compact
+                ? { padding:`5px 10px 5px ${8 + depth*16}px`, verticalAlign:"top", whiteSpace:"nowrap", width:"1%" }
+                : { padding:"9px 14px 9px " + (14 + depth*22) + "px", verticalAlign:"middle", minWidth:160 }}>
                 <div style={{ display:"flex", alignItems:"center", gap:7 }}>
                   {isObj ? (
                     <button onClick={() => toggle(fp)} style={{ fontSize:11, fontWeight:900, width:20, height:20, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, borderRadius:4, border:"1px solid rgba(124,58,237,0.28)", background:isExp?"rgba(124,58,237,0.18)":"rgba(124,58,237,0.07)", color:"#7c3aed", cursor:"pointer", lineHeight:1 }}>
@@ -365,25 +492,42 @@ function TreeBody({ data, path, depth, expanded, toggle, onEdit }: TBProps) {
                   </span>
                 </div>
               </td>
-              <td style={{ padding:"9px 14px", verticalAlign:"middle" }}>
-                {isObj ? (
-                  <span style={{ fontSize:11, color:"rgba(15,10,30,0.38)", fontFamily:"monospace" }}>
-                    {isArrVal ? `[ ${size} item${size!==1?"s":""} ]` : `{ ${size} key${size!==1?"s":""} }`}
-                  </span>
-                ) : onEdit ? (
-                  <EditableCell value={val} onCommit={v => onEdit(fp, v)} />
-                ) : <Cell value={val} />}
-              </td>
+              {ctx.cols.has("value") && (
+                <td style={{ padding:cellPad, verticalAlign:vAlign }}>
+                  {isObj ? (
+                    <span style={{ fontSize:11, color:"rgba(15,10,30,0.38)", fontFamily:"monospace" }}>
+                      {isArrVal ? `[ ${size} item${size!==1?"s":""} ]` : `{ ${size} key${size!==1?"s":""} }`}
+                    </span>
+                  ) : onEdit ? (
+                    <EditableCell value={val} onCommit={v => onEdit(fp, v)} />
+                  ) : <Cell value={val} />}
+                </td>
+              )}
+              {ctx.cols.has("type") && (
+                <td style={{ padding:cellPad, verticalAlign:vAlign, whiteSpace:"nowrap" }}>
+                  <span style={{ fontSize:10.5, fontWeight:700, fontFamily:"monospace", padding:"1px 7px", borderRadius:4, background:"rgba(15,10,30,0.05)", color:"rgba(15,10,30,0.55)" }}>{typeOfVal(val)}</span>
+                </td>
+              )}
+              {ctx.cols.has("path") && (
+                <td style={{ padding:cellPad, verticalAlign:vAlign, fontFamily:"monospace", fontSize:11, color:"rgba(15,10,30,0.45)", whiteSpace:"nowrap" }}>{fp}</td>
+              )}
             </tr>
             {isExp && isObj && (
               isAOO ? (
                 <tr style={{ background:"rgba(124,58,237,0.015)" }}>
-                  <td colSpan={2} style={{ padding:0, paddingLeft:(depth+1)*22 }}>
-                    <ArrOfObjTable arr={val as Record<string,unknown>[]} />
+                  <td colSpan={span} style={{ padding:0, paddingLeft:(depth+1)*(compact ? 16 : 22) }}>
+                    {/* width:0 + minWidth:100% → a wide nested table scrolls on its own instead of
+                        stretching the tree and pushing the Value column of every other row off-screen */}
+                    <div style={{ width:0, minWidth:"100%", overflowX:"auto" }}>
+                      <ArrOfObjTable
+                        arr={val as Record<string,unknown>[]}
+                        onEdit={onEdit ? (rowIdx, col, v) => onEdit(`${fp}.${rowIdx + 1}.${col}`, v) : undefined}
+                      />
+                    </div>
                   </td>
                 </tr>
               ) : (
-                <TreeBody data={val} path={fp} depth={depth+1} expanded={expanded} toggle={toggle} onEdit={onEdit} />
+                <TreeBody data={val} path={fp} depth={depth+1} expanded={expanded} toggle={toggle} onEdit={onEdit} compact={compact} ctx={ctx} />
               )
             )}
           </Fragment>
@@ -393,28 +537,164 @@ function TreeBody({ data, path, depth, expanded, toggle, onEdit }: TBProps) {
   );
 }
 
+/* ── useFitHeight: element fills the window from where it starts down to the bottom edge;
+   content taller than that scrolls inside it ── */
+function useFitHeight(min = 360) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [h, setH] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (!el) return;
+    const calc = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setH(Math.max(min, Math.floor(window.innerHeight - top - 16)));
+    };
+    const raf = requestAnimationFrame(calc);
+    window.addEventListener("resize", calc);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", calc); };
+  }, [el, min]);
+  return [setEl, h] as const;
+}
+
 /* ── TreeExplorer: full wrapper ─────────────────────── */
-function TreeExplorer({ data, onEdit }: { data: unknown; onEdit?: (path: string, value: unknown) => void }) {
+function TreeExplorer({ data, onEdit, compact, exportName = "tree-export.csv" }: { data: unknown; onEdit?: (path: string, value: unknown) => void; compact?: boolean; exportName?: string }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [filter, setFilter]     = useState("");
+  const [hidden, setHidden]     = useState<Set<TreeCol>>(new Set(["type", "path"]));
+  const [sort, setSort]         = useState<TreeSort>(null);
+  const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(new Set());
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [fitRef, fitH] = useFitHeight();
+
   const toggle = useCallback((p: string) => {
     setExpanded(prev => { const n = new Set(prev); n.has(p) ? n.delete(p) : n.add(p); return n; });
   }, []);
-  const thS: React.CSSProperties = { padding:"11px 16px", textAlign:"left", fontWeight:700, fontSize:11, letterSpacing:"0.07em", textTransform:"uppercase", color:"rgba(15,10,30,0.45)", borderBottom:"1px solid rgba(124,58,237,0.14)", whiteSpace:"nowrap", position:"sticky", top:0, zIndex:2, background:"rgba(248,245,255,0.98)", backdropFilter:"blur(6px)" };
-  return (
-    <div style={{ overflow:"auto", maxHeight:"70vh", borderRadius:16, border:"1px solid rgba(124,58,237,0.14)" }}>
-      <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
-        <thead>
-          <tr>
-            <th style={{ ...thS, color:"#7c3aed", minWidth:180 }}>Key</th>
-            <th style={thS}>Value</th>
-          </tr>
-        </thead>
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onClick = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false); };
+    window.addEventListener("mousedown", onClick);
+    return () => window.removeEventListener("mousedown", onClick);
+  }, [menuOpen]);
+
+  const q = filter.trim().toLowerCase();
+  const allKeys = useMemo(() => (compact ? [] : collectKeys(data)), [data, compact]);
+  const search = useMemo(() => (q && !compact ? searchTree(data, q, hiddenKeys) : null), [data, q, compact, hiddenKeys]);
+  const visibleCols = TREE_COLS.filter(c => !hidden.has(c.key));
+  const ctx = useMemo<TreeCtx>(() => compact ? COMPACT_CTX : {
+    show: search?.show ?? null, open: search?.open ?? null,
+    cols: new Set(TREE_COLS.map(c => c.key).filter(k => !hidden.has(k))), sort, hiddenKeys,
+  }, [compact, search, hidden, sort, hiddenKeys]);
+
+  /* compact: used inside a grid cell — no own scroll box, no sticky header, no wide key column,
+     so the nested values stay visible next to the parent row instead of being pushed out of view */
+  if (compact) return (
+    <div style={{ borderRadius:8, border:"1px solid rgba(124,58,237,0.18)", background:"#fff" }}>
+      <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
         <tbody>
-          <TreeBody data={data} path="" depth={0} expanded={expanded} toggle={toggle} onEdit={onEdit} />
+          <TreeBody data={data} path="" depth={0} expanded={expanded} toggle={toggle} onEdit={onEdit} compact ctx={ctx} />
         </tbody>
       </table>
     </div>
   );
+
+  const total = countKeys(data);
+  const shown = search ? search.show.size : total;
+  const handleSort = (col: "key" | TreeCol) => setSort(s =>
+    !s || s.col !== col ? { col, dir:"asc" } : s.dir === "asc" ? { col, dir:"desc" } : null);
+  const toggleCol = (c: TreeCol) => setHidden(prev => { const n = new Set(prev); if (n.has(c)) n.delete(c); else n.add(c); return n; });
+  const toggleKey = (k: string) => setHiddenKeys(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const visibleKeyCount = allKeys.filter(k => !hiddenKeys.has(k)).length;
+  /* typing a new search resets manual open/close so the matches start fully revealed */
+  const changeFilter = (v: string) => { setFilter(v); setExpanded(new Set()); };
+  const exportCsv = () => {
+    const leaves = flattenTree(data, search?.show ?? null, sort, hiddenKeys);
+    const header = ["Key", ...visibleCols.map(c => c.label)];
+    downloadCsv(header, leaves.map(l => [l.key, ...visibleCols.map(c => c.key === "value" ? l.value : c.key === "type" ? l.type : l.path)]), exportName);
+  };
+
+  const thS: React.CSSProperties = { padding:"11px 16px", textAlign:"left", fontWeight:700, fontSize:11, letterSpacing:"0.07em", textTransform:"uppercase", color:"rgba(15,10,30,0.45)", borderBottom:"1px solid rgba(124,58,237,0.14)", whiteSpace:"nowrap", position:"sticky", top:0, zIndex:2, background:"rgba(248,245,255,0.98)", backdropFilter:"blur(6px)", cursor:"pointer", userSelect:"none" };
+  const sortMark = (col: "key" | TreeCol) => sort?.col === col ? (sort.dir === "asc" ? "↑" : "↓") : <span style={{ opacity:0.25 }}>↕</span>;
+  const headColor = (col: "key" | TreeCol) => sort?.col === col || col === "key" ? "#7c3aed" : "rgba(15,10,30,0.5)";
+
+  return (
+    <>
+      {/* toolbar — same features as the grid */}
+      <div style={{ display:"flex", gap:8, marginBottom:12, alignItems:"center", flexWrap:"wrap" }}>
+        <input value={filter} onChange={e => changeFilter(e.target.value)} placeholder="Search keys & values…" style={{ flex:1, minWidth:180, padding:"9px 14px", borderRadius:10, border:"1px solid rgba(124,58,237,0.18)", fontSize:13, background:"#fafbff", color:"#0f0a1e", outline:"none" }} />
+        {sort && (
+          <span style={{ fontSize:12, fontWeight:600, padding:"7px 14px", borderRadius:9, background:"rgba(124,58,237,0.08)", border:"1px solid rgba(124,58,237,0.15)", color:"#7c3aed", display:"flex", alignItems:"center", gap:6 }}>
+            Sort: {sort.col} {sort.dir==="asc"?"↑":"↓"}
+            <button onClick={() => setSort(null)} style={{ background:"none", border:"none", cursor:"pointer", color:"#e11d48", fontWeight:900, fontSize:15, lineHeight:1 }}>×</button>
+          </span>
+        )}
+        <button onClick={exportCsv} disabled={shown === 0} style={{ fontSize:12, fontWeight:700, padding:"8px 14px", borderRadius:9, cursor:shown===0?"not-allowed":"pointer", background:"rgba(5,150,105,0.08)", color:"#059669", border:"1px solid rgba(5,150,105,0.2)", opacity:shown===0?0.5:1, display:"flex", alignItems:"center", gap:6 }}>
+          ⬇ Export to Excel
+        </button>
+        <div ref={menuRef} style={{ position:"relative" }}>
+          <button onClick={() => setMenuOpen(o => !o)} style={{ fontSize:12, fontWeight:700, padding:"8px 14px", borderRadius:9, cursor:"pointer", background:menuOpen?"rgba(124,58,237,0.14)":"rgba(124,58,237,0.07)", color:"#7c3aed", border:"1px solid rgba(124,58,237,0.2)", display:"flex", alignItems:"center", gap:6 }}>
+            ⚙ Columns ({visibleKeyCount}/{allKeys.length})
+          </button>
+          {menuOpen && (
+            <div style={{ position:"absolute", top:"calc(100% + 6px)", right:0, zIndex:20, background:"#fff", border:"1px solid rgba(124,58,237,0.18)", borderRadius:12, boxShadow:"0 12px 32px rgba(15,10,30,0.16)", padding:10, minWidth:220, maxHeight:380, overflowY:"auto" }}>
+              {/* the JSON's own keys — unticking hides that key (and what's under it) everywhere */}
+              <div style={{ fontSize:10, fontWeight:800, letterSpacing:"0.07em", textTransform:"uppercase", color:"rgba(15,10,30,0.4)", margin:"2px 4px 6px" }}>Keys</div>
+              <div style={{ display:"flex", gap:6, marginBottom:6 }}>
+                <button onClick={() => setHiddenKeys(new Set())} style={{ flex:1, fontSize:11, fontWeight:700, padding:"5px 8px", borderRadius:6, cursor:"pointer", background:"rgba(5,150,105,0.08)", color:"#059669", border:"1px solid rgba(5,150,105,0.18)" }}>Show all</button>
+                <button onClick={() => setHiddenKeys(new Set(allKeys))} style={{ flex:1, fontSize:11, fontWeight:700, padding:"5px 8px", borderRadius:6, cursor:"pointer", background:"rgba(225,29,72,0.06)", color:"#e11d48", border:"1px solid rgba(225,29,72,0.15)" }}>Hide all</button>
+              </div>
+              {allKeys.map(k => (
+                <label key={k} style={{ display:"flex", alignItems:"center", gap:8, padding:"4px 4px", fontSize:12.5, color:"#0f0a1e", cursor:"pointer", fontFamily:"monospace" }}>
+                  <input type="checkbox" checked={!hiddenKeys.has(k)} onChange={() => toggleKey(k)} />
+                  {k}
+                </label>
+              ))}
+              {/* extra info columns of the tree table */}
+              <div style={{ fontSize:10, fontWeight:800, letterSpacing:"0.07em", textTransform:"uppercase", color:"rgba(15,10,30,0.4)", margin:"10px 4px 4px", paddingTop:8, borderTop:"1px solid rgba(124,58,237,0.1)" }}>Display</div>
+              {TREE_COLS.map(c => (
+                <label key={c.key} style={{ display:"flex", alignItems:"center", gap:8, padding:"4px 4px", fontSize:12.5, color:"#0f0a1e", cursor:"pointer" }}>
+                  <input type="checkbox" checked={!hidden.has(c.key)} onChange={() => toggleCol(c.key)} />
+                  {c.label}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div ref={fitRef} style={{ overflow:"auto", display:"flex", flexDirection:"column", height: fitH ?? "72vh", borderRadius:16, border:"1px solid rgba(124,58,237,0.14)" }}>
+        <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+          <thead>
+            <tr>
+              <th onClick={() => handleSort("key")} style={{ ...thS, color:headColor("key"), minWidth:180 }}>Key {sortMark("key")}</th>
+              {visibleCols.map(c => (
+                <th key={c.key} onClick={() => handleSort(c.key)} style={{ ...thS, color:headColor(c.key) }}>{c.label} {sortMark(c.key)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <TreeBody data={data} path="" depth={0} expanded={expanded} toggle={toggle} onEdit={onEdit} ctx={ctx} />
+            {shown === 0 && (
+              <tr><td colSpan={1 + visibleCols.length} style={{ padding:"40px", textAlign:"center", color:"rgba(15,10,30,0.3)", fontSize:14 }}>Nothing matches “{filter}”</td></tr>
+            )}
+          </tbody>
+        </table>
+        <div style={{ marginTop:"auto", padding:"8px 16px", borderTop:"1px solid rgba(124,58,237,0.08)", fontSize:11, color:"rgba(15,10,30,0.35)", fontWeight:600 }}>
+          {search ? `${shown} of ${total} entries match` : `${total} entries`} · {visibleKeyCount}/{allKeys.length} keys shown · double-click a value to edit · click <strong style={{ color:"#7c3aed" }}>+</strong> to expand · click a header to sort
+        </div>
+      </div>
+    </>
+  );
+}
+
+/* read a value at a dot-path (array segments are 1-based) */
+function getAtPath(root: unknown, path: string): unknown {
+  let cur: unknown = root;
+  for (const key of path.split(".")) {
+    if (!isObjVal(cur)) return undefined;
+    cur = Array.isArray(cur) ? cur[Number(key) - 1] : (cur as Record<string, unknown>)[key];
+  }
+  return cur;
 }
 
 /* set a value at a dot-path (array segments are 1-based) inside a cloned copy of root */
@@ -582,6 +862,8 @@ export default function JsonToolsPage() {
   const [colsMenuOpen, setColsMenuOpen] = useState(false);
   const containerRef  = useRef<HTMLDivElement>(null);
   const textareaRef   = useRef<HTMLTextAreaElement>(null);
+  const [gridFitRef, gridFitH] = useFitHeight();
+  const [outFitRef, outFitH]   = useFitHeight();
   const colsMenuRef   = useRef<HTMLDivElement>(null);
 
   /* auto-resize textarea to fit content */
@@ -589,7 +871,9 @@ export default function JsonToolsPage() {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = Math.max(200, el.scrollHeight) + "px";
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    const minH = Math.max(360, Math.floor(window.innerHeight - top - 16));
+    el.style.height = Math.max(minH, el.scrollHeight) + "px";
   }, [input]);
 
   useEffect(() => {
@@ -650,12 +934,53 @@ export default function JsonToolsPage() {
   const isArr = Array.isArray(parsed);
 
   /* root is an array of objects → use flat grid; otherwise → use tree explorer */
-  const rootIsGrid = isArr && isArrOfObj(parsed);
+  /* object roots get a grid too: pick a nested array of records (e.g. "data"),
+     the whole object as a single row, or the plain tree */
+  const [objView, setObjView] = useState<string>("");
+  const isObjRoot = parsed !== null && typeof parsed === "object" && !isArr;
+  /* arrays of records anywhere under the root (through nested objects), e.g. "data" or "result.items" */
+  const objSources = useMemo(() => {
+    const found: string[] = [];
+    const walk = (o: unknown, path: string, depth: number) => {
+      if (!isObjVal(o) || Array.isArray(o) || depth > 4) return;
+      for (const [k, v] of Object.entries(o)) {
+        if (k.includes(".")) continue;
+        const fp = path ? `${path}.${k}` : k;
+        if (isArrOfObj(v)) found.push(fp);
+        else walk(v, fp, depth + 1);
+      }
+    };
+    if (isObjRoot) walk(parsed, "", 0);
+    return found;
+  }, [parsed, isObjRoot]);
+  /* a different document (different top-level keys) starts from the default view again,
+     so picking "Tree" once doesn't stick to every JSON pasted afterwards */
+  const docSig = isObjRoot ? Object.keys(parsed as object).join("|") : isArr ? "[]" : "";
+  const [prevDocSig, setPrevDocSig] = useState(docSig);
+  if (docSig !== prevDocSig) { setPrevDocSig(docSig); setObjView(""); }
+  const effObjView = !isObjRoot ? ""
+    : objView === "__tree" || objView === "__row" || objSources.includes(objView) ? objView
+    : "__tree";
+
+  const gridArr = useMemo<Record<string,unknown>[] | null>(() => {
+    if (isArr) return isArrOfObj(parsed) ? parsed : null;
+    if (!isObjRoot || effObjView === "__tree") return null;
+    if (effObjView === "__row") return [parsed as Record<string,unknown>];
+    return getAtPath(parsed, effObjView) as Record<string,unknown>[];
+  }, [parsed, isArr, isObjRoot, effObjView]);
+  const rootIsGrid = gridArr !== null;
+
+  /* write an edited grid back into the full document */
+  const writeGrid = useCallback((newArr: Record<string,unknown>[]) => {
+    if (isArr) setInput(serialize(newArr));
+    else if (effObjView === "__row") setInput(serialize(newArr[0]));
+    else setInput(serialize(setAtPath(parsed, effObjView, newArr)));
+  }, [isArr, effObjView, parsed, serialize]);
 
   const cols = useMemo(() => {
-    if (!rootIsGrid) return [] as string[];
-    return Array.from(new Set((parsed as Record<string,unknown>[]).flatMap(r => Object.keys(r))));
-  }, [rootIsGrid, parsed]);
+    if (!gridArr) return [] as string[];
+    return Array.from(new Set(gridArr.flatMap(r => Object.keys(r))));
+  }, [gridArr]);
 
   /* reset hidden-column selection whenever the actual set of columns changes
      (new JSON pasted) — but not on every edit/sort of the same columns */
@@ -663,13 +988,23 @@ export default function JsonToolsPage() {
   useEffect(() => { setHiddenCols(new Set()); }, [colsSignature]);
 
   const visibleCols = useMemo(() => cols.filter(c => !hiddenCols.has(c)), [cols, hiddenCols]);
+
+  /* opened + chips in the main grid, keyed "rowIndexInData|column" */
+  const [openCells, setOpenCells] = useState<Set<string>>(new Set());
+  const toggleCell = useCallback((k: string) => {
+    setOpenCells(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  }, []);
+  /* close everything when a different table is shown */
+  const cellSig = `${effObjView}#${colsSignature}`;
+  const [prevCellSig, setPrevCellSig] = useState(cellSig);
+  if (cellSig !== prevCellSig) { setPrevCellSig(cellSig); setOpenCells(new Set()); }
   const toggleCol = useCallback((c: string) => {
     setHiddenCols(prev => { const n = new Set(prev); n.has(c) ? n.delete(c) : n.add(c); return n; });
   }, []);
 
   const rows = useMemo(() => {
-    if (!rootIsGrid) return [] as Record<string,unknown>[];
-    let r = parsed as Record<string,unknown>[];
+    if (!gridArr) return [] as Record<string,unknown>[];
+    let r = gridArr;
     if (filter) {
       const q = filter.toLowerCase();
       r = r.filter(row => Object.values(row).some(v => {
@@ -686,7 +1021,7 @@ export default function JsonToolsPage() {
       });
     }
     return r;
-  }, [rootIsGrid, parsed, filter, sortCol, sortDir]);
+  }, [gridArr, filter, sortCol, sortDir]);
 
   const handleSort = (col: string) => {
     if (sortCol === col) { if (sortDir === "asc") setSortDir("desc"); else { setSortCol(null); setSortDir("asc"); } }
@@ -695,29 +1030,13 @@ export default function JsonToolsPage() {
 
   /* edit a single cell in the grid — writes the change back into the JSON text */
   const updateCell = useCallback((row: Record<string,unknown>, col: string, value: unknown) => {
-    if (!rootIsGrid) return;
-    const arr = parsed as Record<string,unknown>[];
-    const newArr = arr.map(r => (r === row ? { ...r, [col]: value } : r));
-    setInput(serialize(newArr));
-  }, [parsed, rootIsGrid, serialize]);
+    if (!gridArr) return;
+    writeGrid(gridArr.map(r => (r === row ? { ...r, [col]: value } : r)));
+  }, [gridArr, writeGrid]);
 
   /* export the current grid (visible cols, filtered/sorted rows) as an Excel-openable CSV */
   const exportToExcel = useCallback(() => {
-    const escapeCsv = (v: unknown) => {
-      const s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const csv = "﻿" + [visibleCols, ...rows.map(row => visibleCols.map(c => row[c]))]
-      .map(line => line.map(escapeCsv).join(",")).join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${format}-export.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadCsv(visibleCols, rows.map(row => visibleCols.map(c => row[c])), `${format}-export.csv`);
   }, [rows, visibleCols, format]);
 
   /* auto-format valid input when pasted */
@@ -793,16 +1112,16 @@ export default function JsonToolsPage() {
     <div style={{ background:"#ffffff" }} className="min-h-screen flex flex-col">
       <Navbar />
 
-      {/* ── Hero ─────────────────────────────────────────── */}
-      <section style={{ background:"linear-gradient(135deg,#f5f3ff,#f0f4ff 50%,#fff)", padding:"36px 40px 28px" }}>
-        <p className="section-label mb-2">Data Tool</p>
-        <div className="section-line" style={{ margin:"0 0 12px" }} />
-        <h1 className="font-black tracking-tight mb-2" style={{ fontSize:"clamp(26px,3.5vw,48px)", color:"#0f0a1e" }}>
-          JSON / XML <span className="text-gradient-purple">Reader</span>
-        </h1>
-        <p style={{ color:"rgba(15,10,30,0.5)", fontSize:15, maxWidth:620 }}>
-          Choose JSON or XML, paste your data — flat lists, single objects, or deeply nested structures — and get an interactive grid or tree explorer instantly.
-        </p>
+      {/* ── Hero (compact) ───────────────────────────────── */}
+      <section style={{ background:"linear-gradient(135deg,#f5f3ff,#f0f4ff 50%,#fff)", padding:"14px 40px 12px", borderBottom:"1px solid rgba(124,58,237,0.08)" }}>
+        <div style={{ display:"flex", alignItems:"baseline", gap:14, flexWrap:"wrap" }}>
+          <h1 className="font-black tracking-tight" style={{ fontSize:22, color:"#0f0a1e", margin:0 }}>
+            JSON / XML <span className="text-gradient-purple">Reader</span>
+          </h1>
+          <p style={{ color:"rgba(15,10,30,0.5)", fontSize:13, margin:0 }}>
+            Paste JSON or XML — flat lists, single objects or deeply nested data — and explore it as a grid or tree.
+          </p>
+        </div>
       </section>
 
       {/* ── Tool ─────────────────────────────────────────── */}
@@ -864,7 +1183,7 @@ export default function JsonToolsPage() {
               placeholder={isXml
                 ? "Paste any XML here — it will auto-format on paste.\n\nExamples:\n• Repeated records (<items><item>…)  → sortable grid\n• Single document                    → tree explorer with + / − buttons\n• Attributes show as @name keys"
                 : "Paste any JSON here — it will auto-format on paste.\n\nExamples:\n• Array of objects  → sortable grid, nested cells expand inline\n• Single object     → tree explorer with + / − buttons\n• Deeply nested     → expand each level inline"}
-              style={{ borderRadius:14, fontSize:12.5, resize:"none", width:"100%", minHeight:200, overflow:"hidden", boxSizing:"border-box" }}
+              style={{ borderRadius:14, fontSize:12.5, resize:"none", width:"100%", minHeight:420, overflow:"hidden", boxSizing:"border-box" }}
             />
 
             {/* status */}
@@ -875,7 +1194,7 @@ export default function JsonToolsPage() {
             {/* stats */}
             {parsed && rootIsGrid && (
               <div style={{ marginTop:8, display:"flex", gap:8, flexWrap:"wrap" }}>
-                <span style={{ fontSize:11, fontWeight:700, padding:"5px 11px", borderRadius:7, background:"rgba(124,58,237,0.07)", border:"1px solid rgba(124,58,237,0.12)", color:"#7c3aed" }}>{rows.length}/{(parsed as unknown[]).length} rows</span>
+                <span style={{ fontSize:11, fontWeight:700, padding:"5px 11px", borderRadius:7, background:"rgba(124,58,237,0.07)", border:"1px solid rgba(124,58,237,0.12)", color:"#7c3aed" }}>{rows.length}/{gridArr?.length ?? 0} rows</span>
                 <span style={{ fontSize:11, fontWeight:700, padding:"5px 11px", borderRadius:7, background:"rgba(8,145,178,0.07)", border:"1px solid rgba(8,145,178,0.12)", color:"#0891b2" }}>{visibleCols.length}/{cols.length} cols</span>
               </div>
             )}
@@ -902,6 +1221,23 @@ export default function JsonToolsPage() {
           <div style={{ flex:1, minWidth:200 }}>
             {viewMode === "grid" ? (
               <>
+                {/* object root → choose what to show */}
+                {isObjRoot && (
+                  <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:10, flexWrap:"wrap" }}>
+                    <span style={{ fontSize:11, fontWeight:700, color:"rgba(15,10,30,0.4)", letterSpacing:"0.07em", textTransform:"uppercase", marginRight:4 }}>Show</span>
+                    {[{ key:"__tree", label:"Tree" },
+                      ...objSources.map(k => ({ key:k, label:`${k} [${(getAtPath(parsed, k) as unknown[]).length}]` })),
+                      { key:"__row",  label:"Whole object (1 row)" }].map(o => (
+                      <button key={o.key} onClick={() => { setObjView(o.key); setSortCol(null); setFilter(""); }}
+                        style={{ fontSize:12, fontWeight:700, padding:"5px 12px", borderRadius:8, cursor:"pointer",
+                          background: effObjView===o.key ? "#7c3aed" : "rgba(124,58,237,0.07)",
+                          color: effObjView===o.key ? "#fff" : "#7c3aed",
+                          border:"1px solid " + (effObjView===o.key ? "#7c3aed" : "rgba(124,58,237,0.2)") }}>
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {rootIsGrid ? (
                   <>
                     {/* edit hint */}
@@ -943,7 +1279,7 @@ export default function JsonToolsPage() {
                       </div>
                     </div>
                     {/* flat grid table — its own scroll box, header frozen to the top of it */}
-                    <div style={{ overflow:"auto", maxHeight:"70vh", borderRadius:16, border:"1px solid rgba(124,58,237,0.14)" }}>
+                    <div ref={gridFitRef} style={{ overflow:"auto", display:"flex", flexDirection:"column", height: gridFitH ?? "72vh", borderRadius:16, border:"1px solid rgba(124,58,237,0.14)" }}>
                       <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
                         <thead>
                           <tr>
@@ -956,30 +1292,54 @@ export default function JsonToolsPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {rows.map((row, i) => (
-                            <tr key={i} style={{ borderBottom:"1px solid rgba(0,0,0,0.042)", background:i%2===0?"#ffffff":"rgba(124,58,237,0.016)" }}>
-                              <td style={{ padding:"10px 14px", textAlign:"center", color:"rgba(15,10,30,0.25)", fontWeight:600, fontSize:11, verticalAlign:"top" }}>{i+1}</td>
-                              {visibleCols.map(c => (
-                                <td key={c} style={{ padding:"10px 16px", verticalAlign:"top" }}>
-                                  <EditableCell value={row[c]} onCommit={v => updateCell(row, c, v)} />
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
+                          {rows.map((row, i) => {
+                            const ri = gridArr ? gridArr.indexOf(row) : i;
+                            const bg = i%2===0 ? "#ffffff" : "rgba(124,58,237,0.016)";
+                            const opened = visibleCols.filter(c => openCells.has(`${ri}|${c}`) && isExpandable(row[c]));
+                            return (
+                              <Fragment key={i}>
+                                <tr style={{ borderBottom: opened.length ? "none" : "1px solid rgba(0,0,0,0.042)", background:bg }}>
+                                  <td style={{ padding:"10px 14px", textAlign:"center", color:"rgba(15,10,30,0.25)", fontWeight:600, fontSize:11, verticalAlign:"top" }}>{i+1}</td>
+                                  {visibleCols.map(c => (
+                                    <td key={c} style={{ padding:"10px 16px", verticalAlign:"top" }}>
+                                      <EditableCell value={row[c]} onCommit={v => updateCell(row, c, v)}
+                                        open={openCells.has(`${ri}|${c}`)} onToggle={() => toggleCell(`${ri}|${c}`)} />
+                                    </td>
+                                  ))}
+                                </tr>
+                                {/* opened nested values — full width, so no column gets pushed out of view */}
+                                {opened.map((c, oi) => (
+                                  <tr key={c} style={{ background:bg, borderBottom: oi === opened.length - 1 ? "1px solid rgba(0,0,0,0.042)" : "none" }}>
+                                    <td />
+                                    <td colSpan={visibleCols.length} style={{ padding:"2px 16px 12px" }}>
+                                      <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:6 }}>
+                                        <span style={{ fontSize:10.5, fontWeight:800, letterSpacing:"0.06em", textTransform:"uppercase", color:"#7c3aed" }}>{c}</span>
+                                        <span style={{ fontSize:10.5, color:"rgba(15,10,30,0.35)" }}>row {i+1}</span>
+                                        <button onClick={() => toggleCell(`${ri}|${c}`)} title="Close" style={{ marginLeft:"auto", background:"none", border:"none", cursor:"pointer", color:"rgba(15,10,30,0.4)", fontSize:15, fontWeight:900, lineHeight:1 }}>×</button>
+                                      </div>
+                                      <div style={{ width:0, minWidth:"100%", overflowX:"auto" }}>
+                                        <NestedContent value={row[c]} onChange={v => updateCell(row, c, v)} />
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </Fragment>
+                            );
+                          })}
                           {rows.length === 0 && (
                             <tr><td colSpan={visibleCols.length+1} style={{ padding:"40px", textAlign:"center", color:"rgba(15,10,30,0.3)", fontSize:14 }}>No rows match the filter</td></tr>
                           )}
                         </tbody>
                       </table>
-                      <div style={{ padding:"8px 16px", borderTop:"1px solid rgba(124,58,237,0.08)", fontSize:11, color:"rgba(15,10,30,0.35)", fontWeight:600 }}>
-                        {rows.length} of {(parsed as unknown[]).length} rows · {visibleCols.length}/{cols.length} columns · double-click a cell to edit · click <strong style={{ color:"#7c3aed" }}>+</strong> chips to expand nested values
+                      <div style={{ marginTop:"auto", padding:"8px 16px", borderTop:"1px solid rgba(124,58,237,0.08)", fontSize:11, color:"rgba(15,10,30,0.35)", fontWeight:600 }}>
+                        {rows.length} of {gridArr?.length ?? 0} rows · {visibleCols.length}/{cols.length} columns · double-click a cell to edit · click <strong style={{ color:"#7c3aed" }}>+</strong> chips to expand nested values
                       </div>
                     </div>
                   </>
                 ) : parsed !== null ? (
-                  <TreeExplorer data={parsed} onEdit={(path, value) => setInput(serialize(setAtPath(parsed, path, value)))} />
+                  <TreeExplorer data={parsed} exportName={`${format}-tree-export.csv`} onEdit={(path, value) => setInput(serialize(setAtPath(parsed, path, value)))} />
                 ) : (
-                  <div style={{ background:"#fafbff", border:"1px dashed rgba(124,58,237,0.18)", borderRadius:16, minHeight:460, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:12, color:"rgba(15,10,30,0.3)", fontSize:15, fontWeight:600 }}>
+                  <div ref={outFitRef} style={{ background:"#fafbff", border:"1px dashed rgba(124,58,237,0.18)", borderRadius:16, height: outFitH ?? "72vh", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:12, color:"rgba(15,10,30,0.3)", fontSize:15, fontWeight:600 }}>
                     <span style={{ fontSize:48 }}>⊞</span>
                     Paste {fmtLabel} on the left to see the grid
                     <span style={{ fontSize:12, fontWeight:400, maxWidth:300, textAlign:"center", lineHeight:1.6 }}>
@@ -990,7 +1350,7 @@ export default function JsonToolsPage() {
                 )}
               </>
             ) : viewMode === "validate" ? (
-              <div style={{ background:error?"rgba(225,29,72,0.04)":"#f0fdf4", border:`1px solid ${error?"rgba(225,29,72,0.2)":"rgba(5,150,105,0.22)"}`, borderRadius:16, padding:"28px 32px", fontFamily:"monospace", fontSize:13, lineHeight:2.1, color:error?"#b91c1c":"#065f46", minHeight:200, whiteSpace:"pre" }}>
+              <div ref={outFitRef} style={{ background:error?"rgba(225,29,72,0.04)":"#f0fdf4", border:`1px solid ${error?"rgba(225,29,72,0.2)":"rgba(5,150,105,0.22)"}`, borderRadius:16, padding:"28px 32px", fontFamily:"monospace", fontSize:13, lineHeight:2.1, color:error?"#b91c1c":"#065f46", height: outFitH ?? "72vh", overflow:"auto", boxSizing:"border-box", whiteSpace:"pre" }}>
                 {error ? `✕ Invalid ${fmtLabel}\n\n${error}` : parsed ? codeOutput : `Paste ${fmtLabel} to validate`}
               </div>
             ) : (
@@ -1002,7 +1362,7 @@ export default function JsonToolsPage() {
                     </button>
                   )}
                 </div>
-                <div style={{ background:"#0f172a", borderRadius:16, padding:"22px 26px", minHeight:460, overflowX:"auto", lineHeight:1.9, fontSize:13, fontFamily:"monospace", whiteSpace:"pre", color:"#e2e8f0" }}
+                <div ref={outFitRef} style={{ background:"#0f172a", borderRadius:16, padding:"22px 26px", height: outFitH ?? "72vh", boxSizing:"border-box", overflowY:"auto", overflowX:"auto", lineHeight:1.9, fontSize:13, fontFamily:"monospace", whiteSpace:"pre", color:"#e2e8f0" }}
                   dangerouslySetInnerHTML={{ __html: codeOutput ? (isXml ? highlightXml(codeOutput) : highlight(codeOutput)) : `<span style="color:rgba(226,232,240,0.3)">// Paste ${fmtLabel} on the left</span>` }}
                 />
                 {codeOutput && <div style={{ marginTop:8, textAlign:"right", fontSize:11, color:"rgba(15,10,30,0.35)" }}>{codeOutput.length.toLocaleString()} chars</div>}

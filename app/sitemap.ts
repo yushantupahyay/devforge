@@ -29,6 +29,7 @@ const routes = [
   { path: "/stopwatch",       priority: 0.75, changeFrequency: "monthly" },
   { path: "/video-to-audio",  priority: 0.85, changeFrequency: "monthly" },
   { path: "/xml-to-xsd",      priority: 0.85, changeFrequency: "monthly" },
+  { path: "/api-tester",      priority: 0.85, changeFrequency: "monthly" },
 ] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {

@@ -27,17 +27,18 @@ const tools = [
   { emoji: "⏲",  title: "Stopwatch",        desc: "Start, pause, lap and reset with keyboard shortcuts, split-time analysis, and state that survives a page refresh.", tags: ["Laps","Pause/Resume","Persistent"], accent: "#0891b2", glow: "rgba(8,145,178,0.2)", badge: "badge-cyan", href: "/stopwatch", cat: "Time" },
   { emoji: "🎵",  title: "Video to Audio",   desc: "Extract the music or soundtrack from any video as MP3 or WAV. Trim the clip, pick bitrate and channels — nothing is uploaded.", tags: ["MP3","WAV","Trim"], accent: "#c026d3", glow: "rgba(192,38,211,0.2)", badge: "badge-fuchsia", href: "/video-to-audio", cat: "File" },
   { emoji: "XSD", title: "XML to XSD",       desc: "Upload an XML file and get an XSD schema inferred from it — data types, required attributes and repeating elements. Download as .xsd.", tags: ["XML","XSD","Schema"], accent: "#0891b2", glow: "rgba(8,145,178,0.2)", badge: "badge-cyan", href: "/xml-to-xsd", cat: "Data" },
+  { emoji: "API", title: "API Tester",       desc: "A lightweight Postman in your browser — send GET/POST/PUT/DELETE requests with params, headers, JSON or form bodies and auth, then inspect the response.", tags: ["REST","Headers","cURL"], accent: "#ea580c", glow: "rgba(234,88,12,0.2)", badge: "badge-orange", href: "/api-tester", cat: "Code" },
 ];
 
 const features = [
   { icon: "⚡", title: "Zero Latency",  desc: "All processing runs locally in your browser. No server round-trips, instant results every time.", color: "#7c3aed", fglow: "rgba(124,58,237,0.12)" },
-  { icon: "🔒", title: "100% Private", desc: "Your code never leaves your device. Zero analytics, zero telemetry, zero cloud storage.",          color: "#0891b2", fglow: "rgba(8,145,178,0.12)"  },
+  { icon: "🔒", title: "100% Private", desc: "Your files and code stay on your device. The only exception: API Tester requests you choose to send via its proxy. Zero analytics, zero cloud storage.", color: "#0891b2", fglow: "rgba(8,145,178,0.12)"  },
   { icon: "🛠", title: "Zero Setup",   desc: "No accounts, no installs, no API keys. Open the URL and start working immediately.",               color: "#db2777", fglow: "rgba(219,39,119,0.12)" },
   { icon: "📱", title: "Any Device",   desc: "Fully responsive — desktop, tablet, or mobile. The same power on every screen.",                   color: "#059669", fglow: "rgba(5,150,105,0.12)"  },
 ];
 
 const stats = [
-  { value: "25",   label: "Developer Tools" },
+  { value: "26",   label: "Developer Tools" },
   { value: "0ms",  label: "Server Latency"  },
   { value: "100%", label: "Free Forever"    },
   { value: "0",    label: "Sign-ups Needed" },
@@ -84,7 +85,7 @@ export default function Home() {
             <div className="animate-fade-up mb-6 flex justify-center lg:justify-start">
               <span className="badge badge-purple px-4 py-2" style={{ fontSize:"11px" }}>
                 <span style={{ width:6,height:6,borderRadius:"50%",background:"#7c3aed",boxShadow:"0 0 6px #7c3aed",display:"inline-block" }}/>
-                v1.0 &nbsp;·&nbsp; 25 Tools &nbsp;·&nbsp; 100% Free
+                v1.0 &nbsp;·&nbsp; 26 Tools &nbsp;·&nbsp; 100% Free
               </span>
             </div>
             <h1 className="animate-fade-up-1 font-black tracking-tighter leading-none mb-4" style={{ fontSize:"clamp(40px,6.5vw,82px)" }}>
@@ -96,7 +97,7 @@ export default function Home() {
                 { icon:"⚡", text:"Right Tool, Right Now" },
                 { icon:"🔒", text:"Zero Sign-up Ever"    },
                 { icon:"🌐", text:"Runs in Your Browser" },
-                { icon:"🛠", text:"25 Tools & Growing"   },
+                { icon:"🛠", text:"26 Tools & Growing"   },
               ].map(t => (
                 <span key={t.text} style={{ fontSize:12, fontWeight:700, padding:"6px 13px", borderRadius:999,
                   background:"rgba(124,58,237,0.07)", border:"1px solid rgba(124,58,237,0.15)", color:"rgba(15,10,30,0.6)", display:"flex", alignItems:"center", gap:5 }}>
