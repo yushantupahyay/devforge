@@ -43,7 +43,7 @@ export const metadata: Metadata = {
     template: "%s | iNeedTools",
   },
   description:
-    "I Need Tools? iNeedTools has you covered — free SQL generators, JSON & XML readers, QR code generators, Base64 converters, image converters, PDF tools, UUID generators, hash generators, regex testers, age calculators, an HTML compiler, a video to MP3 extractor, a stopwatch and many more. Zero sign-up, runs entirely in your browser.",
+    "I Need Tools? iNeedTools has you covered — free SQL generators, JSON & XML readers, QR code generators, Base64 converters, image converters, PDF tools, UUID generators, hash generators, regex testers, age calculators, an HTML compiler, a video to MP3 extractor, a stopwatch, a coin flip and many more. Zero sign-up, runs entirely in your browser.",
   keywords: [
     "free online developer tools", "sql generator", "json validator", "json formatter",
     "xml viewer", "xml formatter", "xml validator", "xml to xsd", "xsd generator", "api tester", "online postman", "rest client",
@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     "jpg to png", "png to webp", "image format converter", "pdf tools",
     "word to pdf", "pdf to word", "color picker", "hex to rgb", "csv to json",
     "markdown preview", "jwt decoder", "timestamp converter", "text tools",
-    "html compiler", "online stopwatch", "flappy bird game",
+    "html compiler", "online stopwatch", "coin flip", "heads or tails", "flappy bird game",
     "video to mp3", "video to audio converter", "extract audio from video",
     "ineedtools", "i need tools", "i need a tool", "need tools online",
     "browser tools", "no signup tools",

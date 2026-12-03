@@ -30,6 +30,7 @@ const routes = [
   { path: "/video-to-audio",  priority: 0.85, changeFrequency: "monthly" },
   { path: "/xml-to-xsd",      priority: 0.85, changeFrequency: "monthly" },
   { path: "/api-tester",      priority: 0.85, changeFrequency: "monthly" },
+  { path: "/coin-flip",       priority: 0.6,  changeFrequency: "monthly" },
 ] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {

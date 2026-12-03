@@ -56,6 +56,8 @@ function buildProc(dbName: string, tableName: string, cols: Col[]): string {
   const tbl = `tbl_${tableName}`;
   const proc = `sp_${tableName}`;
   const pk = cols.find((c) => c.pk);
+  /* the ACT (active rows) branch only makes sense when the table has a Status column */
+  const statusCol = cols.find((c) => c.name.trim().toLowerCase() === "status");
   const d = new Date();
   const dt = `${String(d.getDate()).padStart(2,"0")}-${String(d.getMonth()+1).padStart(2,"0")}-${d.getFullYear()}`;
   const L: string[] = [];
@@ -71,7 +73,8 @@ function buildProc(dbName: string, tableName: string, cols: Col[]): string {
   L.push(`-- Create Date : ${dt}`);
   L.push("-- Description : Dynamic CRUD Procedure");
   L.push("-- =============================================");
-  L.push(`ALTER PROCEDURE [dbo].[${proc}]`);
+  /* CREATE OR ALTER: works the first time (creates it) and on every re-run (updates it) */
+  L.push(`CREATE OR ALTER PROCEDURE [dbo].[${proc}]`);
   L.push("    @Type      VARCHAR(10)   = NULL,");
   L.push("    @JsonData  NVARCHAR(MAX) = NULL" + (pk ? "," : ""));
   if (pk) L.push(`    @${pk.name}  ${pk.type}  = NULL`);
@@ -83,10 +86,12 @@ function buildProc(dbName: string, tableName: string, cols: Col[]): string {
   L.push("    IF @Type = 'ALL'");
   L.push(`        SELECT * FROM [dbo].[${tbl}] FOR JSON PATH`);
   L.push("");
-  L.push("    -- ── SELECT ACTIVE ───────────────────────");
-  L.push("    ELSE IF @Type = 'ACT'");
-  L.push(`        SELECT * FROM [dbo].[${tbl}] WHERE Status = 0 FOR JSON PATH`);
-  L.push("");
+  if (statusCol) {
+    L.push("    -- ── SELECT ACTIVE ───────────────────────");
+    L.push("    ELSE IF @Type = 'ACT'");
+    L.push(`        SELECT * FROM [dbo].[${tbl}] WHERE [${statusCol.name.trim()}] = 0 FOR JSON PATH`);
+    L.push("");
+  }
   if (pk) {
     L.push("    -- ── SELECT BY ID ────────────────────────");
     L.push("    ELSE IF @Type = 'SEL'");
@@ -222,7 +227,7 @@ export default function SqlGeneratorPage() {
             and a full dynamic CRUD stored procedure in seconds.
           </p>
           <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
-            {["CREATE TABLE","ALTER PROCEDURE","MERGE / CRUD","JSON Output","FOR JSON PATH"].map(t => (
+            {["CREATE TABLE","CREATE PROCEDURE","MERGE / CRUD","JSON Output","FOR JSON PATH"].map(t => (
               <span key={t} className="badge badge-blue" style={{ fontSize:10 }}>{t}</span>
             ))}
           </div>

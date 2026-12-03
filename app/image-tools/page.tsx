@@ -233,9 +233,9 @@ export default function ImageToolsPage() {
                 <input
                   type="number" min="0.1" step="any" value={targetVal}
                   onChange={e => setTargetVal(e.target.value)}
-                  style={{ flex: 1, padding: "11px 14px", borderRadius: 10, border: "1px solid rgba(124,58,237,0.22)", fontSize: 16, fontWeight: 700, color: "#0f0a1e", background: "#fafbff", outline: "none" }}
+                  style={{ flex: 1, minWidth: 0, padding: "11px 14px", borderRadius: 10, border: "1px solid rgba(124,58,237,0.22)", fontSize: 16, fontWeight: 700, color: "#0f0a1e", background: "#fafbff", outline: "none" }}
                 />
-                <div style={{ display: "flex", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(124,58,237,0.22)" }}>
+                <div style={{ display: "flex", flexShrink: 0, borderRadius: 10, overflow: "hidden", border: "1px solid rgba(124,58,237,0.22)" }}>
                   {(["KB", "MB"] as SizeUnit[]).map(u => (
                     <button key={u} onClick={() => setUnit(u)} style={{ padding: "11px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", background: unit === u ? "#7c3aed" : "#fff", color: unit === u ? "#fff" : "rgba(15,10,30,0.5)", border: "none", transition: "all 0.15s" }}>{u}</button>
                   ))}
