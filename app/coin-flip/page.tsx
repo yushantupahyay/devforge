@@ -6,7 +6,11 @@ import Navbar from "../components/Navbar";
 
 type Side = "H" | "T";
 
-const FLIP_MS     = 1100;  // length of the toss animation
+const FLIP_MS     = 1700;  // length of the toss animation
+const THICK       = 12;    // coin thickness in px (visible when it's edge-on mid-air)
+
+/* positive modulo — rotations keep growing, this tells which face is up */
+const mod = (n: number, m: number) => ((n % m) + m) % m;
 const HISTORY_MAX = 60;    // results kept in the history strip
 
 /* fair 50/50 from the browser's cryptographic random generator */
@@ -28,15 +32,17 @@ function longestRun(list: Side[]): { side: Side | null; len: number } {
 }
 
 export default function CoinFlipPage() {
-  const [rotation, setRotation] = useState(0);         // coin's Y rotation in degrees
+  const [rotation, setRotation] = useState(0);         // coin's X rotation in degrees (end-over-end)
   const [flipping, setFlipping] = useState(false);
   const [result,   setResult]   = useState<Side | null>(null);
   const [heads,    setHeads]    = useState(0);
   const [tails,    setTails]    = useState(0);
   const [history,  setHistory]  = useState<Side[]>([]); // newest last
-  const [tossKey,  setTossKey]  = useState(0);         // restarts the jump animation
   const [labels,   setLabels]   = useState({ H: "Heads", T: "Tails" });
-  const timerRef = useRef<number | null>(null);
+  const timerRef  = useRef<number | null>(null);
+  const tossRef   = useRef<HTMLDivElement>(null);    // moves up/down (the arc)
+  const coinRef   = useRef<HTMLButtonElement>(null); // tumbles end over end
+  const shadowRef = useRef<HTMLDivElement>(null);    // shrinks while the coin is high
 
   useEffect(() => () => { if (timerRef.current) window.clearTimeout(timerRef.current); }, []);
 
@@ -50,28 +56,50 @@ export default function CoinFlipPage() {
   const flip = useCallback(() => {
     if (flipping) return;
     const side = fairSide();
-    /* spin at least 5 full turns forward, then land with the chosen face up
-       (0° = heads face, 180° = tails face) */
-    setRotation(r => {
-      const base = r - (((r % 360) + 360) % 360) + 360 * 5;
-      return base + (side === "T" ? 180 : 0);
-    });
+    /* tumble 6–9 full turns, then land with the chosen face up (0° = heads, 180° = tails) */
+    const from  = rotation;
+    const turns = 6 + Math.floor(Math.random() * 4);
+    const to    = from - mod(from, 360) + 360 * turns + (side === "T" ? 180 : 0);
+    setRotation(to);
     setFlipping(true);
     setResult(null);
-    setTossKey(k => k + 1);
+
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduceMotion) {
+      /* spin: fast at launch, slowing as it comes down */
+      coinRef.current?.animate(
+        [{ transform: `rotateX(${from}deg)` }, { transform: `rotateX(${to}deg)` }],
+        { duration: FLIP_MS, easing: "cubic-bezier(.15,.6,.3,1)" },
+      );
+      /* arc: up toward the viewer, fall back, small bounce on landing */
+      tossRef.current?.animate([
+        { transform: "translateY(0) scale(1)",         easing: "cubic-bezier(.25,.75,.45,1)" },
+        { transform: "translateY(-200px) scale(1.2)",  offset: 0.45, easing: "cubic-bezier(.55,0,.85,.45)" },
+        { transform: "translateY(0) scale(1)",         offset: 0.84, easing: "cubic-bezier(.3,.7,.5,1)" },
+        { transform: "translateY(-18px) scale(1.02)",  offset: 0.92, easing: "cubic-bezier(.5,0,.8,.5)" },
+        { transform: "translateY(0) scale(1)" },
+      ], { duration: FLIP_MS });
+      shadowRef.current?.animate([
+        { transform: "scale(1)",    opacity: 1 },
+        { transform: "scale(0.45)", opacity: 0.3, offset: 0.45 },
+        { transform: "scale(1)",    opacity: 1,   offset: 0.84 },
+        { transform: "scale(0.9)",  opacity: 0.85, offset: 0.92 },
+        { transform: "scale(1)",    opacity: 1 },
+      ], { duration: FLIP_MS, easing: "ease-in-out" });
+    }
     timerRef.current = window.setTimeout(() => {
       setFlipping(false);
       setResult(side);
       record([side]);
-    }, FLIP_MS);
-  }, [flipping, record]);
+    }, reduceMotion ? 0 : FLIP_MS);
+  }, [flipping, rotation, record]);
 
   /* flip many at once — instant, no animation; the coin shows the last result */
   const flipMany = (n: number) => {
     if (flipping) return;
     const sides = Array.from({ length: n }, fairSide);
     const last = sides[sides.length - 1];
-    setRotation(r => r - (((r % 360) + 360) % 360) + (last === "T" ? 180 : 0));
+    setRotation(r => r - mod(r, 360) + (last === "T" ? 180 : 0));
     setResult(last);
     record(sides);
   };
@@ -103,11 +131,12 @@ export default function CoinFlipPage() {
     position: "absolute", inset: 0, borderRadius: "50%",
     backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden",
     display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-    transform: side === "T" ? "rotateY(180deg)" : "none",
+    /* faces sit on the two sides of the coin's thickness; tails is turned over */
+    transform: side === "T" ? `rotateX(180deg) translateZ(${THICK / 2}px)` : `translateZ(${THICK / 2}px)`,
     background: side === "H"
       ? "radial-gradient(circle at 35% 30%, #fde68a, #f59e0b 55%, #b45309)"
       : "radial-gradient(circle at 35% 30%, #e9d5ff, #a855f7 55%, #6b21a8)",
-    boxShadow: "inset 0 0 0 8px rgba(255,255,255,0.28), inset 0 0 0 11px rgba(0,0,0,0.12), 0 10px 30px rgba(15,10,30,0.25)",
+    boxShadow: "inset 0 0 0 8px rgba(255,255,255,0.28), inset 0 0 0 11px rgba(0,0,0,0.12)",
     color: "#fff", textShadow: "0 2px 4px rgba(0,0,0,0.3)",
   });
 
@@ -129,25 +158,35 @@ export default function CoinFlipPage() {
           Coin <span className="text-gradient-purple">Flip</span>
         </h1>
         <p style={{ color: "rgba(15,10,30,0.5)", fontSize: 15, maxWidth: 620 }}>
-          Toss a fair virtual coin — heads or tails with a 3D flip, live stats, streaks and history. Flip 10 or 100 at once, or rename the sides for quick decisions.
+          Toss a fair virtual coin — heads or tails with a realistic 3D toss, live stats, streaks and history. Flip 10 or 100 at once, or rename the sides for quick decisions.
         </p>
       </section>
 
       <div style={{ width: "100%", padding: "24px 40px 48px", flex: 1, boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center" }}>
 
         {/* ── coin ── */}
-        <div style={{ perspective: 900, height: 230, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-          <div key={tossKey} style={{ animation: tossKey ? `coin-toss ${FLIP_MS}ms cubic-bezier(.3,.7,.4,1)` : "none" }}>
+        <div style={{ position: "relative", height: 300, width: 260, display: "flex", alignItems: "flex-end", justifyContent: "center", paddingBottom: 26 }}>
+          {/* ground shadow */}
+          <div ref={shadowRef} style={{ position: "absolute", bottom: 8, left: "50%", marginLeft: -70, width: 140, height: 22, borderRadius: "50%", background: "radial-gradient(ellipse, rgba(15,10,30,0.28), rgba(15,10,30,0) 70%)" }} />
+          <div ref={tossRef} style={{ perspective: 900 }}>
             <button
+              ref={coinRef}
               onClick={flip}
               aria-label="Flip the coin"
               style={{
-                position: "relative", width: 170, height: 170, border: "none", padding: 0, background: "transparent",
+                position: "relative", display: "block", width: 170, height: 170, border: "none", padding: 0, background: "transparent",
                 cursor: flipping ? "default" : "pointer", transformStyle: "preserve-3d",
-                transform: `rotateY(${rotation}deg)`,
-                transition: flipping ? `transform ${FLIP_MS}ms cubic-bezier(.25,.8,.35,1)` : "none",
+                transform: `rotateX(${rotation}deg)`,
               }}
             >
+              {/* the rim: thin discs stacked through the thickness, seen when the coin is edge-on */}
+              {Array.from({ length: THICK - 1 }, (_, i) => (
+                <span key={i} aria-hidden style={{
+                  position: "absolute", inset: 0, borderRadius: "50%",
+                  background: i % 3 === 0 ? "#8a5a12" : "#a16a14",
+                  transform: `translateZ(${i - (THICK - 2) / 2}px)`,
+                }} />
+              ))}
               <span style={face("H")}>
                 <span style={{ fontSize: 54, fontWeight: 900, lineHeight: 1 }}>H</span>
                 <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 4 }}>{labels.H}</span>
@@ -247,8 +286,6 @@ export default function CoinFlipPage() {
           <Link href="/" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: "#7c3aed", textDecoration: "none" }}>← Back to iNeedTools</Link>
         </div>
       </div>
-
-      <style>{`@keyframes coin-toss { 0% { transform: translateY(0) } 45% { transform: translateY(-120px) } 100% { transform: translateY(0) } }`}</style>
 
       <footer className="mt-auto py-8 text-center" style={{ borderTop: "1px solid rgba(124,58,237,0.1)", fontSize: 13, color: "rgba(15,10,30,0.35)" }}>
         <p>© 2026 iNeedTools · Coin Flip</p>
