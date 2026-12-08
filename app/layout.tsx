@@ -43,11 +43,11 @@ export const metadata: Metadata = {
     template: "%s | iNeedTools",
   },
   description:
-    "I Need Tools? iNeedTools has you covered — free SQL generators, JSON & XML readers, QR code generators, Base64 converters, image converters, PDF tools, UUID generators, hash generators, regex testers, age calculators, an HTML compiler, a video to MP3 extractor, a stopwatch, a coin flip and many more. Zero sign-up, runs entirely in your browser.",
+    "I Need Tools? iNeedTools has you covered — free SQL generators, JSON & XML readers, QR code generators & scanners, Base64 converters, image converters, PDF tools, UUID generators, hash generators, regex testers, age calculators, an HTML compiler, a video to MP3 extractor, a stopwatch, a coin flip and many more. Zero sign-up, runs entirely in your browser.",
   keywords: [
     "free online developer tools", "sql generator", "json validator", "json formatter",
     "xml viewer", "xml formatter", "xml validator", "xml to xsd", "xsd generator", "api tester", "online postman", "rest client",
-    "qr code generator", "base64 encoder decoder", "uuid generator", "hash generator",
+    "qr code generator", "qr code scanner", "scan qr code online", "base64 encoder decoder", "uuid generator", "hash generator",
     "sha256 generator", "regex tester", "age calculator", "image converter",
     "jpg to png", "png to webp", "image format converter", "pdf tools",
     "word to pdf", "pdf to word", "color picker", "hex to rgb", "csv to json",

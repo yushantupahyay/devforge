@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import Navbar from "../components/Navbar";
+import QrScanner from "./QrScanner";
 
 type EcLevel = "L" | "M" | "Q" | "H";
 
@@ -23,6 +24,7 @@ const SAMPLES = [
 
 /* ══════════════════════════════════════════════════════ */
 export default function QrToolsPage() {
+  const [mode, setMode]           = useState<"generate" | "scan">("generate");
   const [text, setText]           = useState("https://iNeedTools.tools");
   const [ecLevel, setEcLevel]     = useState<EcLevel>("M");
   const [darkColor, setDarkColor] = useState("#0f0a1e");
@@ -33,6 +35,18 @@ export default function QrToolsPage() {
   const [copied, setCopied]       = useState(false);
   const [ready, setReady]         = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  /* /qr-tools#scan opens the scanner directly (handy as a phone bookmark) */
+  useEffect(() => {
+    const fromHash = () => setMode(window.location.hash === "#scan" ? "scan" : "generate");
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+  const pickMode = (m: "generate" | "scan") => {
+    setMode(m);
+    history.replaceState(null, "", m === "scan" ? "#scan" : window.location.pathname);
+  };
 
   /* Generate QR code whenever any setting changes */
   useEffect(() => {
@@ -95,21 +109,33 @@ export default function QrToolsPage() {
 
       {/* Hero */}
       <section style={{ background: "linear-gradient(135deg,#f5f3ff,#f0f4ff 50%,#fff)", padding: "36px 40px 28px" }}>
-        <p className="section-label mb-2">Generator</p>
+        <p className="section-label mb-2">Generator &amp; Scanner</p>
         <div className="section-line" style={{ margin: "0 0 12px" }} />
         <h1 className="font-black tracking-tight mb-2" style={{ fontSize: "clamp(26px,3.5vw,48px)", color: "#0f0a1e" }}>
-          QR Code <span className="text-gradient-purple">Generator</span>
+          QR Code <span className="text-gradient-purple">Generator &amp; Scanner</span>
         </h1>
         <p style={{ color: "rgba(15,10,30,0.5)", fontSize: 15, maxWidth: 620 }}>
-          Turn any text, URL, Wi-Fi credentials, or phone number into a scannable QR code — customize colours, size, and error-correction, then download as PNG.
+          Create QR codes for any text, URL, Wi-Fi network or phone number — or scan one with your phone or laptop camera, or from an image. Everything runs in your browser.
         </p>
       </section>
 
-      <div style={{ width: "100%", padding: "28px 40px 56px", flex: 1, boxSizing: "border-box" }}>
+      <div style={{ width: "100%", padding: "22px clamp(16px,4vw,40px) 56px", flex: 1, boxSizing: "border-box" }}>
+        {/* ── Generate / Scan switch ── */}
+        <div role="tablist" style={{ display: "inline-flex", padding: 4, borderRadius: 14, background: "rgba(15,10,30,0.05)", border: "1px solid rgba(0,0,0,0.08)", marginBottom: 24 }}>
+          {([["generate", "⬛ Generate"], ["scan", "📷 Scan"]] as const).map(([m, label]) => (
+            <button key={m} role="tab" aria-selected={mode === m} onClick={() => pickMode(m)} style={{
+              padding: "10px 24px", borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: "pointer", border: "none", transition: "all 0.15s",
+              background: mode === m ? "#fff" : "transparent", color: mode === m ? "#7c3aed" : "rgba(15,10,30,0.5)",
+              boxShadow: mode === m ? "0 2px 10px rgba(15,10,30,0.12)" : "none",
+            }}>{label}</button>
+          ))}
+        </div>
+
+        {mode === "scan" ? <QrScanner /> : (
         <div style={{ display: "flex", gap: 36, alignItems: "start", flexWrap: "wrap" }}>
 
           {/* ── LEFT: controls ── */}
-          <div style={{ flex: "0 0 360px", minWidth: 260, display: "flex", flexDirection: "column", gap: 20 }}>
+          <div style={{ flex: "1 1 320px", maxWidth: 420, minWidth: 0, display: "flex", flexDirection: "column", gap: 20 }}>
 
             {/* Text input */}
             <div>
@@ -295,6 +321,7 @@ export default function QrToolsPage() {
             </div>
           </div>
         </div>
+        )}
 
         <div style={{ marginTop: 44 }}>
           <Link href="/" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: "#7c3aed", textDecoration: "none" }}>← Back to iNeedTools</Link>
@@ -302,7 +329,7 @@ export default function QrToolsPage() {
       </div>
 
       <footer className="mt-auto py-8 text-center" style={{ borderTop: "1px solid rgba(124,58,237,0.1)", fontSize: 13, color: "rgba(15,10,30,0.35)" }}>
-        <p>© 2026 iNeedTools · QR Code Generator</p>
+        <p>© 2026 iNeedTools · QR Code Generator &amp; Scanner</p>
       </footer>
     </div>
   );
