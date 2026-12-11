@@ -1,12 +1,13 @@
-import Link from "next/link";
 import Navbar from "./components/Navbar";
+import ToolSearch from "./components/ToolSearch";
+import { TOOL_SEO, allKeywords } from "./lib/tool-seo";
 
 const tools = [
   { emoji: "SQL", title: "SQL Generator",    desc: "Generate CREATE TABLE and dynamic CRUD stored procedures from column definitions.", tags: ["CREATE TABLE","Stored Proc","CRUD"],  accent: "#2563eb", glow: "rgba(37,99,235,0.2)",   badge: "badge-blue",    href: "/sql-generator",  cat: "Database" },
   { emoji: "⇄",  title: "Model Generator",  desc: "Turn CREATE TABLE SQL (SQL Server, MySQL, PostgreSQL, Oracle, SQLite), JSON or XML into typed models in C#, Python, Java, TypeScript, Go, Kotlin, Swift, C++ or Rust.", tags: ["SQL","JSON","XML","C#","TypeScript"], accent: "#2563eb", glow: "rgba(37,99,235,0.2)", badge: "badge-blue", href: "/model-generator", cat: "Database" },
   { emoji: "{ }", title: "JSON / XML Reader", desc: "Choose JSON or XML, then format, validate and read it easily. View as a sortable table, edit values, and explore nested data.", tags: ["JSON","XML","Grid"],           accent: "#7c3aed", glow: "rgba(124,58,237,0.2)",  badge: "badge-purple",  href: "/json-tools",     cat: "Data"     },
   { emoji: "📄", title: "Word → PDF",         desc: "Upload a .docx file or type text and download as a print-ready PDF instantly.",   tags: ["Upload .docx","Margins","Download"],  accent: "#0284c7", glow: "rgba(2,132,199,0.2)",   badge: "badge-sky",     href: "/word-to-pdf",    cat: "Document" },
-  { emoji: "📑", title: "PDF → Word",         desc: "Upload a PDF and extract all its text — copy it or download as a .txt file.",     tags: ["Extract","Copy","Download"],          accent: "#9333ea", glow: "rgba(147,51,234,0.2)",  badge: "badge-violet",  href: "/pdf-to-word",    cat: "Document" },
+  { emoji: "📑", title: "PDF → Word",         desc: "Upload a PDF and convert it to an editable Word (.docx) file — text, fonts and paragraphs kept, or an exact-look copy.", tags: ["Editable","DOCX","Download"],          accent: "#9333ea", glow: "rgba(147,51,234,0.2)",  badge: "badge-violet",  href: "/pdf-to-word",    cat: "Document" },
   { emoji: "🖼️", title: "Image Size Adjuster", desc: "Resize any image to an exact target file size in KB or MB. Supports JPEG, WebP and PNG for both reduce and increase.", tags: ["Compress","Resize","Download"], accent: "#7c3aed", glow: "rgba(124,58,237,0.2)", badge: "badge-purple", href: "/image-tools", cat: "File" },
   { emoji: "📄", title: "PDF Size Adjuster",  desc: "Compress or expand any PDF to an exact KB/MB target. Pages re-render at optimal quality for the chosen size.", tags: ["Compress","Resize","Download"], accent: "#0284c7", glow: "rgba(2,132,199,0.2)",  badge: "badge-sky",    href: "/pdf-tools",   cat: "File" },
   { emoji: "⬛", title: "QR Code Generator & Scanner", desc: "Create QR codes for any text, URL, Wi-Fi or phone number — or scan QR codes with your phone or laptop camera, or from an image.", tags: ["Generate","Scan","Camera"], accent: "#7c3aed", glow: "rgba(124,58,237,0.2)", badge: "badge-purple", href: "/qr-tools", cat: "Generate" },
@@ -39,7 +40,7 @@ const features = [
 ];
 
 const stats = [
-  { value: "26",   label: "Developer Tools" },
+  { value: String(tools.length), label: "Developer Tools" },
   { value: "0ms",  label: "Server Latency"  },
   { value: "100%", label: "Free Forever"    },
   { value: "0",    label: "Sign-ups Needed" },
@@ -86,7 +87,7 @@ export default function Home() {
             <div className="animate-fade-up mb-6 flex justify-center lg:justify-start">
               <span className="badge badge-purple px-4 py-2" style={{ fontSize:"11px" }}>
                 <span style={{ width:6,height:6,borderRadius:"50%",background:"#7c3aed",boxShadow:"0 0 6px #7c3aed",display:"inline-block" }}/>
-                v1.0 &nbsp;·&nbsp; 26 Tools &nbsp;·&nbsp; 100% Free
+                v1.0 &nbsp;·&nbsp; {tools.length} Tools &nbsp;·&nbsp; 100% Free
               </span>
             </div>
             <h1 className="animate-fade-up-1 font-black tracking-tighter leading-none mb-4" style={{ fontSize:"clamp(40px,6.5vw,82px)" }}>
@@ -98,7 +99,7 @@ export default function Home() {
                 { icon:"⚡", text:"Right Tool, Right Now" },
                 { icon:"🔒", text:"Zero Sign-up Ever"    },
                 { icon:"🌐", text:"Runs in Your Browser" },
-                { icon:"🛠", text:"26 Tools & Growing"   },
+                { icon:"🛠", text:`${tools.length} Tools & Growing`   },
               ].map(t => (
                 <span key={t.text} style={{ fontSize:12, fontWeight:700, padding:"6px 13px", borderRadius:999,
                   background:"rgba(124,58,237,0.07)", border:"1px solid rgba(124,58,237,0.15)", color:"rgba(15,10,30,0.6)", display:"flex", alignItems:"center", gap:5 }}>
@@ -170,41 +171,10 @@ export default function Home() {
             Developer <span className="text-gradient-purple">tools</span> that actually work
           </h2>
           <p className="mt-3 max-w-md mx-auto" style={{ color:"rgba(15,10,30,0.45)", fontSize:15 }}>
-            Click any card to open the tool instantly — no setup, no sign-up.
+            Search or click any card to open the tool instantly — no setup, no sign-up.
           </p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {tools.map(tool => (
-            <Link key={tool.href} href={tool.href} className="tool-card card-3d shimmer group" style={{ "--accent":tool.accent, "--glow":tool.glow } as React.CSSProperties}>
-              <div style={{ height:2, background:`linear-gradient(90deg,transparent,${tool.accent},transparent)` }} />
-              <div className="p-6 flex flex-col h-full gap-4">
-                <div className="flex items-start justify-between">
-                  <div className="w-12 h-12 rounded-xl flex items-center justify-center font-black text-base"
-                    style={{ background:`rgba(${hexToRgb(tool.accent)},0.09)`, border:`1px solid rgba(${hexToRgb(tool.accent)},0.2)`, color:tool.accent, boxShadow:`0 0 16px rgba(${hexToRgb(tool.accent)},0.14)` }}>
-                    {tool.emoji}
-                  </div>
-                  <span className={`badge ${tool.badge}`}>{tool.cat}</span>
-                </div>
-                <div className="flex flex-col gap-2 flex-1">
-                  <h3 className="font-bold text-base" style={{ color:"#0f0a1e" }}>{tool.title}</h3>
-                  <p className="text-sm leading-relaxed flex-1" style={{ color:"rgba(15,10,30,0.46)" }}>{tool.desc}</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {tool.tags.map(tag => (
-                    <span key={tag} className="text-xs px-2.5 py-1 rounded-full font-semibold"
-                      style={{ background:`rgba(${hexToRgb(tool.accent)},0.07)`, border:`1px solid rgba(${hexToRgb(tool.accent)},0.16)`, color:tool.accent }}>
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2 text-sm font-semibold mt-auto" style={{ color:"rgba(15,10,30,0.32)" }}>
-                  Open Tool
-                  <svg className="w-4 h-4 open-arrow transition-transform duration-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
+        <ToolSearch tools={tools.map(t => ({ ...t, keywords: TOOL_SEO[t.href] ? allKeywords(TOOL_SEO[t.href]) : [] }))} />
       </section>
 
       {/* ── Stats ──────────────────────────────────────── */}
